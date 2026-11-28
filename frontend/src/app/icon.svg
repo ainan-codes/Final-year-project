@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#1C4E41" />
+  <rect x="4.5" y="4.5" width="55" height="55" rx="12.5" stroke="#D7CEB8" stroke-opacity="0.32" stroke-width="1.5" />
+  <!-- Handcrafted apothecary cross silhouette -->
+  <path d="M27 13.5C27 12.1193 28.1193 11 29.5 11H34.5C35.8807 11 37 12.1193 37 13.5V27H50.5C51.8807 27 53 28.1193 53 29.5V34.5C53 35.8807 51.8807 37 50.5 37H37V50.5C37 51.8807 35.8807 53 34.5 53H29.5C28.1193 53 27 51.8807 27 50.5V37H13.5C12.1193 37 11 35.8807 11 34.5V29.5C11 28.1193 12.1193 27 13.5 27H27V13.5Z" fill="#F6F5F0" />
+  <!-- Acoustic / ECG waveform channel incised in pine across cross center -->
+  <path d="M12.5 32H22.2L26.1 23.5L31.4 40.5L36.5 25.5L40.3 32H51.5" stroke="#1C4E41" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Warm amber voice telemetry dot -->
+  <circle cx="48.5" cy="15.5" r="4.2" fill="#D97736" stroke="#1C4E41" stroke-width="1.5" />
+</svg>
