@@ -1,0 +1,12 @@
+# Optional / Docker Production Dependencies (PostgreSQL, Redis, Celery, WeasyPrint, GCP)
+# Not required for local zero-Docker development.
+# Install alongside requirements.txt: pip install -r requirements.txt -r requirements-optional.txt
+
+gunicorn>=21.2.0
+asyncpg>=0.29.0
+psycopg2-binary>=2.9.10
+redis>=5.0.1
+celery>=5.3.6
+weasyprint>=60.2
+google-cloud-speech>=2.24.1
+google-cloud-translate>=3.15.0
