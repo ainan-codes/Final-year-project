@@ -137,7 +137,7 @@ export default function RecordingPage() {
     Array<{ id: string; report_number: string; report_type: string; status: string }>
   >([]);
   const [isTranscribingFile, setIsTranscribingFile] = useState(false);
-  const [uploadModelSize, setUploadModelSize] = useState<"small" | "base" | "tiny">("small");
+  const [uploadModelSize, setUploadModelSize] = useState<"small" | "base" | "tiny">("base");
   const [uploadProgress, setUploadProgress] = useState<{
     stage: string;
     progressPct: number;
@@ -874,7 +874,10 @@ export default function RecordingPage() {
             value={language}
             onValueChange={handleLanguageChange}
           >
-            <SelectTrigger className="w-52 h-9 text-xs font-medium bg-background">
+            <SelectTrigger
+              className="w-52 h-9 text-xs font-medium bg-background"
+              aria-label="Consultation language"
+            >
               <Languages className="mr-2 h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
               <SelectValue placeholder="Language" />
             </SelectTrigger>
@@ -1175,14 +1178,14 @@ export default function RecordingPage() {
                       <SelectValue placeholder="Model tier" />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="base" className="text-xs">
+                        Whisper Base (Fast • Accurate)
+                      </SelectItem>
                       <SelectItem value="small" className="text-xs">
                         Whisper Small (High Accuracy)
                       </SelectItem>
-                      <SelectItem value="base" className="text-xs">
-                        Whisper Base (Fast • 1h Audio)
-                      </SelectItem>
                       <SelectItem value="tiny" className="text-xs">
-                        Whisper Tiny (Ultra Fast)
+                        Whisper Tiny (Ultra-Fast 1h)
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -1487,8 +1490,8 @@ export default function RecordingPage() {
                         type="button"
                         onClick={() => setReportType(opt.id)}
                         className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${reportType === opt.id
-                            ? "bg-primary text-primary-foreground"
-                            : "text-muted-foreground hover:text-foreground"
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
                           }`}
                       >
                         {opt.label}

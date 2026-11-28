@@ -28,7 +28,7 @@ test.describe("Multilingual Audio, Dummy Files & Mid-Stream Switching", () => {
 
     await page.goto("/recording");
     await page.locator('[data-testid="patient-search"]').waitFor({ timeout: 10000 });
-    const langCombo = page.getByRole("combobox").last();
+    const langCombo = page.getByRole("combobox", { name: /Consultation language/i });
     await langCombo.click();
     await expect(page.getByRole("option", { name: /Hinglish/i })).toBeVisible();
     await expect(page.getByRole("option", { name: /Auto-Detect/i })).toBeVisible();
@@ -119,9 +119,10 @@ test.describe("Multilingual Audio, Dummy Files & Mid-Stream Switching", () => {
     await patientBtn.waitFor({ timeout: 15000 });
     await patientBtn.click();
 
-    // Verify dual mic device selector renders
+    // Verify dual mic device selector and Whisper model quality selector render cleanly
     const micCombo = page.getByRole("combobox", { name: /Audio input device/i });
     await expect(micCombo).toBeVisible();
+    await expect(page.getByRole("combobox", { name: /Whisper model quality/i })).toBeVisible();
 
     // Start live WebSocket recording session
     const recordBtn = page.getByRole("button", { name: /record|start/i }).first();
@@ -129,8 +130,7 @@ test.describe("Multilingual Audio, Dummy Files & Mid-Stream Switching", () => {
     await expect(page.getByRole("button", { name: /pause/i })).toBeVisible({ timeout: 10000 });
 
     // 1. Verify language dropdown remains ENABLED during live recording and switch en -> hi
-    const combos = page.getByRole("combobox");
-    const langCombo = combos.last();
+    const langCombo = page.getByRole("combobox", { name: /Consultation language/i });
     await expect(langCombo).toBeEnabled();
     await langCombo.click();
     await page.getByRole("option", { name: /Hindi \(हिन्दी\)/i }).click();

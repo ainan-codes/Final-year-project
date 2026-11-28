@@ -150,5 +150,47 @@ test.describe("Patient Management", () => {
         expect(tabCount).toBeGreaterThanOrEqual(2);
       }
     });
+
+    test("allows creating a new patient with the same phone after archiving", async ({ page }) => {
+      test.setTimeout(60000);
+      await loginAsDoctor(page);
+
+      const reusePhone = `+9197${String(Date.now()).slice(-8)}`;
+      await page.goto("/patients/new");
+      await page.getByLabel(/first name/i).fill("Reuse");
+      await page.getByLabel(/last name/i).fill("Original");
+      await page.getByLabel(/phone/i).first().fill(reusePhone);
+      await page.getByRole("button", { name: /save|submit|create|register/i }).click();
+      await page.waitForURL(/\/patients\/[a-zA-Z0-9-]+$/, { timeout: 15000 });
+
+      // Delete/archive the patient
+      await page.getByRole("button", { name: /Archive Reuse Original/i }).click();
+      await page.getByRole("button", { name: /^Archive$/i }).click();
+      await page.waitForURL(/\/patients$/, { timeout: 15000 });
+
+      // Re-create with the exact same phone number — must succeed with 201 and zero 409 error
+      await page.goto("/patients/new");
+      await page.getByLabel(/first name/i).fill("Reuse");
+      await page.getByLabel(/last name/i).fill("Recreated");
+      const phoneInput = page.getByLabel(/phone/i).first();
+      await phoneInput.fill(reusePhone);
+      await phoneInput.blur();
+      await page.waitForTimeout(400);
+      await expect(page.getByText(/already registered/i)).toHaveCount(0);
+
+      const recreateResPromise = page.waitForResponse(
+        (res) => res.url().includes("/api/v1/patients") && res.request().method() === "POST",
+        { timeout: 15000 }
+      );
+      await page.getByRole("button", { name: /save|submit|create|register/i }).click();
+      const recreateRes = await recreateResPromise;
+      expect(recreateRes.status()).toBe(201);
+      await page.waitForURL(/\/patients\/[a-zA-Z0-9-]+$/, { timeout: 15000 });
+
+      // Clean up test patient
+      await page.getByRole("button", { name: /Archive Reuse Recreated/i }).click();
+      await page.getByRole("button", { name: /^Archive$/i }).click();
+      await page.waitForURL(/\/patients$/, { timeout: 15000 });
+    });
   });
 });
