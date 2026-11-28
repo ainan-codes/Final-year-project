@@ -1,210 +1,161 @@
-# medilab
+# MediNote-AI (MediLab)
 
-**MediLab AI — Intelligent Clinical Documentation & Whisper Scribe Suite**
+**AI-Powered Clinical Ambient Scribing & Digital Consultation Platform**
 
-Transform doctor-patient consultations into structured medical records, dual-language electronic prescriptions (English & Hindi), and verified clinical letterhead reports with real-time speech intelligence.
+MediNote-AI captures doctor-patient consultations in real time, runs offline/local multilingual speech-to-text, filters out non-clinical small talk/noise, extracts doctor-dictated findings and prescriptions (with inline regimen editing and **zero AI-invented medications**), and generates printable PDF reports with QR verification.
 
----
-
-## Overview
-
-**MediLab AI** is an OPD clinical documentation platform featuring:
-- **Local Open-Source Whisper Engine**: Real-time speech-to-text with GPU acceleration (RTX 4060, CUDA float16) and CPU INT8 quantization fallback via `faster-whisper` and `openai-whisper` (models: `distil-large-v3`, `large-v3`, `medium`, `base`).
-- **Ambient Consultation Scribe**: Real-time audio visualizer with diarized speech transcription (Doctor vs. Patient).
-- **Comprehensive Rx & Prescription Manager**: 11+ high-yield OPD presets, one-tap pill selectors for Dose, Frequency, Timing, and Duration, plus dual-language vernacular Hindi instructions.
-- **Certified Clinical Letterhead & QR Verification**: A4 portrait NABH/NABL compliant report compiler with tamper-evident digital signatures and vector PDF generation.
+**Runs 100% locally without Docker, PostgreSQL, Redis, MinIO, or system FFmpeg.**
 
 ---
 
-## Quick Links
+## Key Features
 
-### Documentation
-- [Open-Source Whisper & Laptop Portability Guide](./docs/WHISPER_PORTABILITY.md)
-- [Architecture Overview](./docs/architecture/overview.md)
-- [Technology Stack](./docs/architecture/tech-stack.md)
-- [Features Overview](./docs/features/overview.md)
-- [API Documentation](./docs/api/overview.md)
-- [Deployment Guide](./docs/deployment/overview.md)
-
-### Development
-- [Frontend Architecture](./docs/frontend/architecture.md)
-- [Backend Architecture](./docs/backend/architecture.md)
-- [Database Schema](./docs/database/schema.md)
-- [Security Guidelines](./docs/security/overview.md)
-
-### Task Tracking
-- [Master Task List](./tasks/master-task-list.md)
-- [Frontend Tracking](./tasks/frontend-tracking.md)
-- [Backend Tracking](./tasks/backend-tracking.md)
-- [Testing Tracking](./tasks/testing-tracking.md)
-- [Deployment Tracking](./tasks/deployment-tracking.md)
+- **Low-Latency Offline/Local Speech-to-Text (`faster-whisper`)**:
+  - Uses Whisper `tiny` for live streaming PCM chunks and `base` for high-accuracy final multi-pass transcription.
+  - Supports **English, Hindi, Hinglish, Malayalam, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Punjabi, Urdu**, plus **Auto-Detect Mix** for mid-consultation language switching (e.g., Hindi + English + Malayalam).
+  - Decodes **WAV, MP3, OGG, WebM, and M4A** in-process via bundled `PyAV` (no external `ffmpeg` binary required).
+- **Clinical vs. Noise Semantic Filter & Strict Doctor-Only Extraction**:
+  - Automatically separates clinic chatter/small talk (traffic, tea, phone calls, greetings) into a reviewable *Filtered Off-Topic Lines* drawer while preserving vital signs, symptoms, complaints, and doctor-ordered medicines.
+  - Extracts strictly what the clinician dictated (never invents unmentioned drugs), with full inline Rx editing (**medicine name, dosage, form, `times/day`, before/after food, duration, instructions**).
+- **Patient Management & EMR**: Registration, phone duplicate check, allergy/condition badges, and consultation history.
+- **PDF Prescription & Report Generation**: Pure-Python ReportLab PDF generator (no GTK3/Pango setup required) with embedded QR verification code and local file storage fallback.
 
 ---
 
-## Technology Stack
+## Tech Stack
 
-### Frontend
-- Next.js 14 (React)
-- TypeScript
-- Tailwind CSS + shadcn/ui
-- Zustand + TanStack Query
+| Layer | Local / Zero-Docker Default (Out of the Box) | Optional Cloud / Production Stack |
+|---|---|---|
+| **Backend** | FastAPI + Uvicorn (Python 3.11–3.13) | Gunicorn + Uvicorn Workers |
+| **Database** | SQLite (`aiosqlite`, auto-created `medilab_local.db`) | PostgreSQL 15+ (`asyncpg` + Alembic) |
+| **Storage** | Local disk (`./backend/storage`) | MinIO / S3 |
+| **Speech-to-Text** | Local `faster-whisper` (`tiny` / `base`, CPU INT8 or CUDA) | Groq Whisper API / Google Speech |
+| **Clinical Extraction** | Built-in deterministic/multilingual parser + filter | Local Ollama (`llama3.2:3b`) or Groq LLM |
+| **PDF Reports** | ReportLab (pure Python, Windows/macOS/Linux fonts) | WeasyPrint |
+| **Frontend** | Next.js 14 (App Router), TypeScript, Tailwind CSS, Zustand, React Query | — |
 
-### Backend
-- Python 3.11+
-- FastAPI
-- SQLAlchemy 2.0 (async)
-- PostgreSQL + Redis
+---
 
-### AI/ML
-- Open-Source Whisper (faster-whisper & openai-whisper) with auto CUDA/CPU INT8 quantization
-- Groq (Llama-3.3-70B & Whisper-Large-V3)
-- Google Cloud Speech-to-Text & Translate
+## Run Locally Without Docker (Windows / macOS / Linux)
+
+A collaborator only needs **Git**, **Python 3.11–3.13**, and **Node.js 20+** — **Docker is NOT required**.
+
+### Option 1: One-Command Launch
+
+```bash
+git clone https://github.com/ainan-codes/Final-year-project.git
+cd Final-year-project
+```
+
+- **Windows (PowerShell)**:
+  ```powershell
+  .\start-local.ps1
+  ```
+  *(Or double-click `start-local.bat`)*
+- **macOS / Linux**:
+  ```bash
+  chmod +x start-local.sh
+  ./start-local.sh
+  ```
+
+The launcher creates `backend/.venv`, installs `backend/requirements.txt` and `frontend/node_modules`, starts the API on `http://127.0.0.1:8000`, and starts the frontend on `http://localhost:3000`.
+
+### Option 2: Manual Two-Terminal Setup
+
+**Terminal 1 — Backend API (`http://127.0.0.1:8000`)**
+
+```bash
+cd Final-year-project/backend
+python -m venv .venv
+
+# Windows:
+.venv\Scripts\activate
+# macOS / Linux:
+# source .venv/bin/activate
+
+pip install --upgrade pip
+pip install -r requirements.txt
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+**Terminal 2 — Frontend Web App (`http://localhost:3000`)**
+
+```bash
+cd Final-year-project/frontend
+npm install
+npm run dev
+```
+
+No `.env` or `.env.local` setup is required to start developing locally:
+- Database defaults to SQLite (`backend/medilab_local.db`, auto-created on startup).
+- Audio/PDF files default to `./backend/storage`.
+- Frontend defaults API & WebSocket connections to `http://localhost:8000` / `ws://localhost:8000`.
+
+---
+
+## First Login & Offline Whisper Model Caching
+
+On a fresh database (`AUTO_SEED_DEMO_DATA=true`, default), the backend automatically seeds:
+- **Demo Doctor**: `doctor@hospital.com` / `DoctorPass123!`
+- **Starter Patients**: `PAT-2026-00001` (Rahul Sharma) and `PAT-2026-00002` (Priya Nair)
+
+> **Internet Note**: On the very first boot on a new laptop, keep internet connected once so `faster-whisper` automatically downloads and caches the `tiny` (~74 MB) and `base` (~145 MB) models under `~/.cache/huggingface/hub/`. Once cached, set `WHISPER_LOCAL_ONLY=true` in `.env` (or simply disconnect Wi-Fi) and transcription runs **100% offline**.
+
+---
+
+## Running Tests
+
+**Backend tests & lint** (inside `backend/` with `.venv` active):
+
+```bash
+ruff check app/ tests/ --select E9,F63,F7,F82,F401
+pytest -q
+```
+
+**Frontend checks** (inside `frontend/`):
+
+```bash
+npm run type-check
+npm run lint
+npm test
+```
+
+---
+
+## Optional: Docker & PostgreSQL Production Stack
+
+Docker (`docker-compose.yml` + `backend/requirements-optional.txt`) is optional and intended only for containerized deployments with PostgreSQL, Redis, MinIO, and WeasyPrint:
+
+```bash
+cp .env.example .env
+docker compose up -d
+docker compose exec backend alembic upgrade head
+```
 
 ---
 
 ## Project Structure
 
 ```
-MediNote-AI/
-├── docs/
-│   ├── architecture/      # System architecture docs
-│   ├── features/          # Feature specifications
-│   ├── frontend/          # Frontend documentation
-│   ├── backend/           # Backend documentation
-│   ├── database/          # Database schema & migrations
-│   ├── api/               # API documentation
-│   ├── deployment/        # Deployment guides
-│   ├── security/          # Security documentation
-│   ├── testing/           # Testing guidelines
-│   └── integrations/      # Third-party integrations
-├── tasks/
-│   ├── master-task-list.md
-│   ├── frontend-tracking.md
-│   ├── backend-tracking.md
-│   ├── testing-tracking.md
-│   └── deployment-tracking.md
-└── README.md
+Final-year-project/
+├── start-local.ps1 / .bat / .sh  # One-command local launchers (no Docker)
+├── backend/
+│   ├── app/
+│   │   ├── api/v1/               # Auth, Patients, Visits, Recording, Extraction, Reports
+│   │   ├── core/                 # Config, Security, Logging
+│   │   ├── db/                   # SQLite/Postgres session & auto demo seeding
+│   │   ├── models/               # SQLAlchemy ORM models
+│   │   ├── schemas/              # Pydantic v2 schemas
+│   │   └── services/             # Whisper STT + PyAV decode, Clinical Filter & LLM, ReportLab PDF, Storage
+│   ├── alembic/                  # Optional PostgreSQL migrations
+│   ├── tests/                    # Unit & integration tests + WAV/MP3/OGG/WebM/M4A fixtures
+│   ├── requirements.txt          # Core cross-platform zero-Docker dependencies
+│   └── requirements-optional.txt # Optional Postgres/Redis/Celery/WeasyPrint/GCP deps
+└── frontend/
+    ├── src/
+    │   ├── app/                  # Next.js App Router pages (dashboard, patients, recording, visits)
+    │   ├── components/           # UI, Patient, Consultation & Recording components
+    │   ├── hooks/                # Audio recorder, WebSocket & transcription hooks
+    │   └── lib/                  # Axios API client & utilities
+    └── tests/                    # Vitest unit tests & Playwright E2E specs
 ```
-
----
-
-## Development Phases
-
-| Phase | Description | Status |
-|-------|-------------|--------|
-| 1 | Project Setup & Infrastructure | Not Started |
-| 2 | Backend Foundation | Not Started |
-| 3 | Patient Management API | Not Started |
-| 4 | Recording & Transcription | Not Started |
-| 5 | AI Extraction Service | Not Started |
-| 6 | Report Generation | Not Started |
-| 7 | Frontend Foundation | Not Started |
-| 8 | Frontend Pages | Not Started |
-| 9 | Recording UI | Not Started |
-| 10 | Testing & QA | Not Started |
-| 11 | Deployment | Not Started |
-
----
-
-## Getting Started
-
-### Prerequisites
-- Python 3.11+
-- Node.js 20+
-- Docker & Docker Compose
-- PostgreSQL 15+ (or via Docker)
-- Redis 7+ (or via Docker)
-
-### Development Setup
-
-```bash
-# Clone the repository
-git clone https://github.com/your-org/medinote-ai.git
-cd medinote-ai
-
-# Start infrastructure
-docker compose up -d postgres redis minio
-
-# Backend setup
-cd backend
-python -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-alembic upgrade head
-uvicorn app.main:app --reload
-
-# Frontend setup (new terminal)
-cd frontend
-npm install
-npm run dev
-```
-
-### Environment Variables
-See `.env.example` for required environment variables.
-
----
-
-## Key Features
-
-### Voice Recording
-- Real-time audio capture
-- Multi-language support (English, Hindi, Tamil)
-- Live transcription display
-- Noise suppression
-
-### AI Data Extraction
-- Patient information extraction
-- Prescription details parsing
-- Diet plan generation
-- Care instructions extraction
-
-### Report Generation
-- Professional PDF reports
-- Customizable templates
-- QR code verification
-- Digital signatures
-
-### Patient Management
-- Patient registration
-- Medical history tracking
-- Visit management
-- Search functionality
-
----
-
-## API Overview
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/auth/login` | POST | User authentication |
-| `/patients` | GET/POST | Patient management |
-| `/recording/start` | POST | Start recording |
-| `/reports/generate` | POST | Generate report |
-
-Full API documentation: [API Overview](./docs/api/overview.md)
-
----
-
-## Contributing
-
-1. Check the task tracking files for available tasks
-2. Reference the appropriate documentation
-3. Follow the coding guidelines
-4. Write tests for new features
-5. Update documentation as needed
-
----
-
-## License
-
-MIT License - See LICENSE file for details.
-
----
-
-## Contact
-
-- **Project Lead:** [Name]
-- **Documentation:** [docs@medinote.ai]
-- **Support:** [support@medinote.ai]
-
-# Final-year-project
