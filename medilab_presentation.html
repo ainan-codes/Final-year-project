@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Medilab AI - Clinical Documentation & Speech Scribe Presentation</title>
+  <style>
+    @page {
+      size: 16in 9in;
+      margin: 0;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: #11120D;
+      color: #FFFBF4;
+      line-height: 1.4;
+      margin: 0;
+      padding: 0;
+    }
+
+    .slide {
+      width: 16in;
+      height: 9in;
+      position: relative;
+      overflow: hidden;
+      page-break-after: always;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 0.65in 0.85in 0.55in 0.85in;
+      background-color: #11120D;
+      border-bottom: 2px solid #282921;
+    }
+
+    @media print {
+      .slide {
+        border-bottom: none;
+      }
+    }
+
+    /* Header */
+    .slide-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 0.25in;
+      border-bottom: 1px solid rgba(216, 207, 188, 0.12);
+      padding-bottom: 0.18in;
+    }
+
+    .slide-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .section-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.18in;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #D8CFBC;
+    }
+
+    .section-badge::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      background: #D8CFBC;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .slide-title {
+      font-size: 0.42in;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #FFFBF4;
+      line-height: 1.15;
+    }
+
+    .slide-subtitle {
+      font-size: 0.19in;
+      color: #b5ad9e;
+      font-weight: 400;
+    }
+
+    .logo-badge {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(26, 28, 22, 0.85);
+      border: 1px solid rgba(216, 207, 188, 0.2);
+      padding: 8px 16px;
+      border-radius: 12px;
+      font-size: 0.18in;
+      font-weight: 700;
+      color: #FFFBF4;
+    }
+
+    .logo-badge svg {
+      width: 22px;
+      height: 22px;
+      fill: #D8CFBC;
+    }
+
+    /* Content Area */
+    .slide-content {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.25in;
+    }
+
+    /* Footer */
+    .slide-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 0.18in;
+      border-top: 1px solid rgba(216, 207, 188, 0.12);
+      font-size: 0.16in;
+      color: #8c8679;
+      font-weight: 500;
+    }
+
+    .slide-footer .confidential {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .slide-footer .slide-num {
+      background: rgba(45, 47, 39, 0.75);
+      padding: 4px 12px;
+      border-radius: 8px;
+      color: #D8CFBC;
+      font-weight: 700;
+    }
+
+    /* Grid & Cards */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.35in;
+      align-items: stretch;
+      height: 100%;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.28in;
+    }
+
+    .card {
+      background: #181914;
+      border: 1px solid rgba(216, 207, 188, 0.12);
+      border-radius: 18px;
+      padding: 0.28in;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card-highlight {
+      border-color: rgba(216, 207, 188, 0.35);
+      background: #23251c;
+    }
+
+    .card-title {
+      font-size: 0.24in;
+      font-weight: 700;
+      color: #FFFBF4;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .card-num {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      background: rgba(216, 207, 188, 0.18);
+      color: #D8CFBC;
+      border-radius: 8px;
+      font-size: 0.18in;
+      font-weight: 800;
+    }
+
+    .card p {
+      font-size: 0.18in;
+      color: #d6cebf;
+      line-height: 1.45;
+    }
+
+    /* Feature List */
+    .feature-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.18in;
+    }
+
+    .feature-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      font-size: 0.20in;
+      color: #e8e2d5;
+      line-height: 1.4;
+    }
+
+    .feature-bullet {
+      width: 22px;
+      height: 22px;
+      min-width: 22px;
+      background: rgba(216, 207, 188, 0.18);
+      border: 1px solid #D8CFBC;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #D8CFBC;
+      font-weight: 800;
+      font-size: 0.15in;
+      margin-top: 2px;
+    }
+
+    /* Screenshot Box */
+    .screenshot-box {
+      background: #171813;
+      border: 2px dashed rgba(216, 207, 188, 0.35);
+      border-radius: 18px;
+      padding: 0.28in;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      height: 100%;
+      min-height: 4.8in;
+      position: relative;
+    }
+
+    .screenshot-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(216, 207, 188, 0.12);
+      padding-bottom: 10px;
+    }
+
+    .browser-dots {
+      display: flex;
+      gap: 6px;
+    }
+
+    .browser-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .dot-red { background: #ef4444; }
+    .dot-yellow { background: #d4a359; }
+    .dot-green { background: #D8CFBC; }
+
+    .route-pill {
+      font-family: monospace;
+      font-size: 0.15in;
+      background: rgba(216, 207, 188, 0.1);
+      padding: 4px 10px;
+      border-radius: 6px;
+      color: #D8CFBC;
+    }
+
+    .screenshot-preview {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: #F6F5F0;
+      border-radius: 12px;
+      margin: 0.14in 0;
+      border: 1px solid rgba(216, 207, 188, 0.25);
+      min-height: 3.4in;
+    }
+
+    .screenshot-preview img {
+      width: 100%;
+      height: 100%;
+      max-height: 3.6in;
+      object-fit: cover;
+      object-position: top center;
+      display: block;
+    }
+
+    .screenshot-preview svg {
+      width: 48px;
+      height: 48px;
+      stroke: #D8CFBC;
+      opacity: 0.85;
+    }
+
+    .screenshot-caption {
+      font-size: 0.19in;
+      font-weight: 700;
+      color: #FFFBF4;
+    }
+
+    .screenshot-subcaption {
+      font-size: 0.16in;
+      color: #b5ad9e;
+      max-width: 85%;
+    }
+
+    .screenshot-proof {
+      background: rgba(86, 84, 73, 0.25);
+      border-left: 4px solid #D8CFBC;
+      padding: 10px 14px;
+      border-radius: 0 8px 8px 0;
+      font-size: 0.16in;
+      color: #FFFBF4;
+      font-weight: 500;
+    }
+
+    .proof-tag {
+      font-weight: 700;
+      color: #D8CFBC;
+      text-transform: uppercase;
+      font-size: 0.14in;
+      margin-right: 6px;
+    }
+
+    /* Table Styles */
+    .custom-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid rgba(216, 207, 188, 0.15);
+      background: rgba(24, 25, 20, 0.7);
+    }
+
+    .custom-table th {
+      background: rgba(45, 47, 39, 0.8);
+      color: #D8CFBC;
+      padding: 14px 18px;
+      font-size: 0.18in;
+      text-align: left;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      border-bottom: 2px solid rgba(216, 207, 188, 0.15);
+    }
+
+    .custom-table td {
+      padding: 10px 16px;
+      font-size: 0.17in;
+      color: #e8e2d5;
+      border-bottom: 1px solid rgba(216, 207, 188, 0.08);
+    }
+
+    .custom-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-weight: 700;
+      font-size: 0.15in;
+    }
+
+    .status-verified {
+      background: rgba(86, 84, 73, 0.3);
+      color: #D8CFBC;
+      border: 1px solid rgba(216, 207, 188, 0.4);
+    }
+
+    .status-not-verified {
+      background: rgba(212, 163, 89, 0.18);
+      color: #d4a359;
+      border: 1px solid rgba(212, 163, 89, 0.4);
+    }
+
+    /* Step Pipeline */
+    .flow-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 0.22in;
+    }
+
+    .flow-step {
+      background: rgba(24, 25, 20, 0.8);
+      border: 1px solid rgba(216, 207, 188, 0.12);
+      border-radius: 16px;
+      padding: 0.22in 0.18in;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+    }
+
+    .step-num {
+      width: 36px;
+      height: 36px;
+      background: #565449;
+      color: #FFFBF4;
+      border-radius: 10px;
+      font-size: 0.18in;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .step-title {
+      font-size: 0.19in;
+      font-weight: 700;
+      color: #FFFBF4;
+    }
+
+    .step-desc {
+      font-size: 0.15in;
+      color: #b5ad9e;
+      line-height: 1.35;
+    }
+
+    /* Title Slide Specifics */
+    .title-slide {
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 1in;
+      background-color: #11120D;
+    }
+
+    .title-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 20px;
+      border-radius: 30px;
+      background: rgba(216, 207, 188, 0.15);
+      border: 1px solid rgba(216, 207, 188, 0.35);
+      font-size: 0.20in;
+      font-weight: 700;
+      color: #D8CFBC;
+      margin-bottom: 0.25in;
+    }
+
+    .main-title {
+      font-size: 0.85in;
+      font-weight: 900;
+      letter-spacing: -0.03em;
+      line-height: 1.05;
+      margin-bottom: 0.2in;
+      color: #FFFBF4;
+    }
+
+    .title-desc {
+      font-size: 0.28in;
+      color: #d6cebf;
+      max-width: 10.5in;
+      margin: 0 auto 0.45in auto;
+      line-height: 1.35;
+      font-weight: 400;
+    }
+
+    .title-meta-grid {
+      display: flex;
+      gap: 0.4in;
+      justify-content: center;
+      border-top: 1px solid rgba(216, 207, 188, 0.15);
+      padding-top: 0.35in;
+      font-size: 0.18in;
+      color: #b5ad9e;
+    }
+
+    .meta-item strong {
+      color: #FFFBF4;
+      margin-left: 6px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- SLIDE 1: TITLE SLIDE -->
+  <div class="slide title-slide">
+    <div class="title-badge">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+      CLINICAL AI & AMBIENT DOCUMENTATION PLATFORM
+    </div>
+    <h1 class="main-title">MEDILAB AI</h1>
+    <p class="title-desc">
+      Intelligent Doctor–Patient Consultation Scribe, Vernacular Prescription Generator & Certified Letterhead Verification
+    </p>
+    <div class="title-meta-grid">
+      <div class="meta-item">Project Scope:<strong>OPD Clinical Documentation</strong></div>
+      <div class="meta-item">Speech Intelligence:<strong>Local Open-Source Whisper</strong></div>
+      <div class="meta-item">Compliance:<strong>NABH/NABL Aligned Electronic Rx</strong></div>
+      <div class="meta-item">Verification:<strong>QR Digital Validation</strong></div>
+    </div>
+  </div>
+
+  <!-- SLIDE 2: PROJECT OBJECTIVES -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Section 1</div>
+        <div class="slide-title">Project Objectives</div>
+        <div class="slide-subtitle">Core functional goals based on the active Medilab implementation</div>
+      </div>
+      <div class="logo-badge">
+        <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>
+        MEDILAB AI
+      </div>
+    </div>
+
+    <div class="slide-content">
+      <div class="grid-2">
+        <div class="card card-highlight">
+          <div class="card-title">
+            <span class="card-num">1</span>
+            Automate Clinical Speech Documentation
+          </div>
+          <p>
+            Capture real-time ambient doctor–patient verbal consultations directly through workstation microphones and transcribe the conversation with live speaker diarization (Doctor vs. Patient).
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span class="card-num">2</span>
+            Support Multi-Language Indian Dialects
+          </div>
+          <p>
+            Enable multilingual speech intelligence supporting English and 10 Indian regional languages (Hindi, Tamil, Telugu, Marathi, Bengali, Gujarati, Kannada, Malayalam, Punjabi).
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span class="card-num">3</span>
+            Rapid Bilingual Prescription Assembly
+          </div>
+          <p>
+            Accelerate prescription authoring using high-frequency OPD presets, one-tap dosage pills (TDS, BD, OD), and automatic dual-language vernacular instructions (English & Hindi).
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span class="card-num">4</span>
+            Tamper-Evident QR Report Verification
+          </div>
+          <p>
+            Generate professional A4 printable clinical letterhead reports with tamper-resistant cryptographic QR verification, allowing immediate external validation without login requirements.
+          </p>
+        </div>
+      </div>
+
+      <div class="card" style="padding: 0.18in 0.28in;">
+        <div class="card-title" style="font-size: 0.20in;">
+          <span class="card-num" style="width: 26px; height: 26px; font-size: 0.14in;">5</span>
+          Unified OPD EHR Registry & Practice Analytics
+        </div>
+        <p style="font-size: 0.17in;">
+          Centralize patient registration, unique EHR ID assignment, duplicate prevention, and practice throughput metrics (consultation trends, diagnosis distribution) in one interface.
+        </p>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">Medilab Source Code Architecture & Verification</div>
+      <div class="slide-num">Slide 02</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 3: PROJECT MODULES OVERVIEW -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Section 2</div>
+        <div class="slide-title">Major Functional Modules</div>
+        <div class="slide-subtitle">User-facing functional division of the Medilab platform</div>
+      </div>
+      <div class="logo-badge">MEDILAB AI</div>
+    </div>
+
+    <div class="slide-content">
+      <div class="grid-3" style="grid-template-rows: 1fr 1fr; gap: 0.3in;">
+        <div class="card">
+          <div class="card-title"><span class="card-num">M1</span>Patient Registry & EHR</div>
+          <p>Searchable patient directory, duplicate phone checks, automatic ID generation (PAT-YYYY-XXXXX), and clinical visit histories.</p>
+        </div>
+        <div class="card">
+          <div class="card-title"><span class="card-num">M2</span>Ambient Consultation Scribe</div>
+          <p>Live audio recording studio with real-time waveform visualizer, 10-language dialect selector, and speaker diarization.</p>
+        </div>
+        <div class="card">
+          <div class="card-title"><span class="card-num">M3</span>Transcription & Note Review</div>
+          <p>Full conversation transcript generation, doctor editable clinical notes interface, and structured data preparation.</p>
+        </div>
+        <div class="card">
+          <div class="card-title"><span class="card-num">M4</span>Prescription & Report Builder</div>
+          <p>High-yield OPD drug presets, one-tap dosage/timing pills, vernacular Hindi instructions, and A4 letterhead compilation.</p>
+        </div>
+        <div class="card">
+          <div class="card-title"><span class="card-num">M5</span>Public QR Verification</div>
+          <p>Publicly accessible validation portal to verify authenticity, report number, and timestamp from printed report QR codes.</p>
+        </div>
+        <div class="card">
+          <div class="card-title"><span class="card-num">M6</span>Doctor Practice Analytics</div>
+          <p>Clinical practice metrics tracking consultation volumes, top diagnostic categories, and regional language distribution.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">Medilab Functional Architecture</div>
+      <div class="slide-num">Slide 03</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 4: MODULE 1 -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Module 1</div>
+        <div class="slide-title">Patient Registry & Records Management</div>
+        <div class="slide-subtitle">Search, registration, duplicate detection, and medical history tracking</div>
+      </div>
+      <div class="logo-badge">MEDILAB AI</div>
+    </div>
+
+    <div class="slide-content">
+      <div class="grid-2">
+        <div style="display: flex; flex-direction: column; justify-content: center; gap: 0.25in;">
+          <ul class="feature-list">
+            <li class="feature-item">
+              <span class="feature-bullet">1</span>
+              <span><strong>Searchable Registry:</strong> Fast lookup by patient name, primary phone number, or standardized EHR Patient ID.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">2</span>
+              <span><strong>Duplicate Detection:</strong> Pre-registration validation that checks phone numbers to prevent duplicate patient profiles.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">3</span>
+              <span><strong>Automated ID Formatting:</strong> Standardized sequential ID generation matching the clinical pattern <code>PAT-YYYY-XXXXX</code>.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">4</span>
+              <span><strong>Clinical Profile & History:</strong> Comprehensive records containing blood group, chronic conditions, and past consultation logs.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="screenshot-box">
+          <div class="screenshot-header">
+            <div class="browser-dots">
+              <div class="browser-dot dot-red"></div>
+              <div class="browser-dot dot-yellow"></div>
+              <div class="browser-dot dot-green"></div>
+            </div>
+            <div class="route-pill">/patients</div>
+          </div>
+          <div class="screenshot-preview">
+            <img src="docs/screenshots/01_patient_directory.png" alt="Patient Directory Screen (/patients)">
+          </div>
+          <div class="screenshot-proof">
+            <span class="proof-tag">Verification:</span> Proves patient record lookup, automatic ID assignment, contact details, and registered medical histories are functional.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">Module Presentation & Verification</div>
+      <div class="slide-num">Slide 04</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 5: MODULE 2 -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Module 2</div>
+        <div class="slide-title">Live Ambient Consultation Scribe</div>
+        <div class="slide-subtitle">Real-time voice capture, waveform visualization, and multi-language selection</div>
+      </div>
+      <div class="logo-badge">MEDILAB AI</div>
+    </div>
+
+    <div class="slide-content">
+      <div class="grid-2">
+        <div style="display: flex; flex-direction: column; justify-content: center; gap: 0.25in;">
+          <ul class="feature-list">
+            <li class="feature-item">
+              <span class="feature-bullet">1</span>
+              <span><strong>One-Tap Audio Capture:</strong> Dedicated tactile controls for start, pause, resume, and stop recording with an active timer.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">2</span>
+              <span><strong>60 FPS Fluid Waveform:</strong> Animated audio level visualizer providing immediate feedback on microphone input gain.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">3</span>
+              <span><strong>10 Indian Languages:</strong> Speech dialect selector supporting English, Hindi, Tamil, Telugu, and 6 additional Indic languages.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">4</span>
+              <span><strong>Diarized Live Stream:</strong> Real-time consultation transcription separating Doctor queries from Patient responses.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="screenshot-box">
+          <div class="screenshot-header">
+            <div class="browser-dots">
+              <div class="browser-dot dot-red"></div>
+              <div class="browser-dot dot-yellow"></div>
+              <div class="browser-dot dot-green"></div>
+            </div>
+            <div class="route-pill">/recording (Step 2)</div>
+          </div>
+          <div class="screenshot-preview">
+            <img src="docs/screenshots/02_recording_studio.png" alt="Consultation Recording Studio (/recording)">
+          </div>
+          <div class="screenshot-proof">
+            <span class="proof-tag">Verification:</span> Proves real-time audio capture, session recording controls (start, pause, stop), and multi-language dialect configuration.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">Module Presentation & Verification</div>
+      <div class="slide-num">Slide 05</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 6: MODULE 3 -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Module 3</div>
+        <div class="slide-title">Clinical Transcription & Extraction Review</div>
+        <div class="slide-subtitle">Speech-to-text transcript generation and doctor review editor</div>
+      </div>
+      <div class="logo-badge">MEDILAB AI</div>
+    </div>
+
+    <div class="slide-content">
+      <div class="grid-2">
+        <div style="display: flex; flex-direction: column; justify-content: center; gap: 0.25in;">
+          <ul class="feature-list">
+            <li class="feature-item">
+              <span class="feature-bullet">1</span>
+              <span><strong>Full Conversation Synthesis:</strong> Automatically compiles raw transcribed speech segments into a unified dialogue log.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">2</span>
+              <span><strong>Doctor Review & Edit:</strong> Inline text editor permitting clinicians to refine notes and dosages before report compilation.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">3</span>
+              <span><strong>Transcript Metrics:</strong> Real-time word counter and completeness indicators to ensure adequate clinical information.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">4</span>
+              <span><strong>One-Click Report Hand-off:</strong> Direct trigger executing structured clinical data extraction and prescription synthesis.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="screenshot-box">
+          <div class="screenshot-header">
+            <div class="browser-dots">
+              <div class="browser-dot dot-red"></div>
+              <div class="browser-dot dot-yellow"></div>
+              <div class="browser-dot dot-green"></div>
+            </div>
+            <div class="route-pill">/recording (Step 3)</div>
+          </div>
+          <div class="screenshot-preview">
+            <img src="docs/screenshots/03_transcript_review.png" alt="Transcript Review & Strict Extraction (/recording)">
+          </div>
+          <div class="screenshot-proof">
+            <span class="proof-tag">Verification:</span> Proves speech-to-text transcript capture, doctor manual editing capabilities, and one-click transition to report synthesis.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">Module Presentation & Verification</div>
+      <div class="slide-num">Slide 06</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 7: MODULE 4 -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Module 4</div>
+        <div class="slide-title">Prescription & Clinical Report Builder</div>
+        <div class="slide-subtitle">OPD drug presets, bilingual instructions, and A4 letterhead compilation</div>
+      </div>
+      <div class="logo-badge">MEDILAB AI</div>
+    </div>
+
+    <div class="slide-content">
+      <div class="grid-2">
+        <div style="display: flex; flex-direction: column; justify-content: center; gap: 0.25in;">
+          <ul class="feature-list">
+            <li class="feature-item">
+              <span class="feature-bullet">1</span>
+              <span><strong>11+ High-Yield OPD Presets:</strong> Pre-configured drugs covering Fever/Pain, Antibiotics, Gastro, Respiratory, and Chronic care.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">2</span>
+              <span><strong>One-Tap Pill Selectors:</strong> Rapid selection pills for Dosage, Frequency (TDS, BD, OD), Timing, and Duration.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">3</span>
+              <span><strong>Dual-Language Hindi Instructions:</strong> Automatic translation providing patient-facing instructions in both English and Hindi.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">4</span>
+              <span><strong>Print-Ready A4 Letterhead:</strong> Generates formatted clinical reports with hospital branding, vector PDF download, and browser print.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="screenshot-box">
+          <div class="screenshot-header">
+            <div class="browser-dots">
+              <div class="browser-dot dot-red"></div>
+              <div class="browser-dot dot-yellow"></div>
+              <div class="browser-dot dot-green"></div>
+            </div>
+            <div class="route-pill">/reports/[id]</div>
+          </div>
+          <div class="screenshot-preview">
+            <img src="docs/screenshots/04_prescription_editor.png" alt="Prescription & Clinical Report Editor (/reports/[id])">
+          </div>
+          <div class="screenshot-proof">
+            <span class="proof-tag">Verification:</span> Proves bilingual prescription compilation, high-frequency drug preset selection, and letterhead report generation.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">Module Presentation & Verification</div>
+      <div class="slide-num">Slide 07</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 8: MODULE 5 -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Module 5</div>
+        <div class="slide-title">Public QR Report Verification</div>
+        <div class="slide-subtitle">Tamper-evident external validation without login requirements</div>
+      </div>
+      <div class="logo-badge">MEDILAB AI</div>
+    </div>
+
+    <div class="slide-content">
+      <div class="grid-2">
+        <div style="display: flex; flex-direction: column; justify-content: center; gap: 0.25in;">
+          <ul class="feature-list">
+            <li class="feature-item">
+              <span class="feature-bullet">1</span>
+              <span><strong>Public Authentication Portal:</strong> Dedicated verification endpoint accessible by scanning report QR codes on mobile devices.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">2</span>
+              <span><strong>Instant Status Validation:</strong> Displays official authenticity badge, report number, document type, and generation timestamp.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">3</span>
+              <span><strong>Tamper-Resistant Security:</strong> Cross-checks physical and digital records against central database records to prevent forgery.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">4</span>
+              <span><strong>Zero Login Barrier:</strong> Allows pharmacies, labs, and patients to verify prescriptions without an active user account.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="screenshot-box">
+          <div class="screenshot-header">
+            <div class="browser-dots">
+              <div class="browser-dot dot-red"></div>
+              <div class="browser-dot dot-yellow"></div>
+              <div class="browser-dot dot-green"></div>
+            </div>
+            <div class="route-pill">/verify/[report_number]</div>
+          </div>
+          <div class="screenshot-preview">
+            <img src="docs/screenshots/05_verify_report.png" alt="Public QR Verification Portal (/verify/[report_number])">
+          </div>
+          <div class="screenshot-proof">
+            <span class="proof-tag">Verification:</span> Proves external tamper-evident validation of generated documents without requiring user login credentials.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">Module Presentation & Verification</div>
+      <div class="slide-num">Slide 08</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 9: MODULE 6 -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Module 6</div>
+        <div class="slide-title">Doctor Practice & Analytics Dashboard</div>
+        <div class="slide-subtitle">Consultation volume trends, diagnostic breakdown, and language metrics</div>
+      </div>
+      <div class="logo-badge">MEDILAB AI</div>
+    </div>
+
+    <div class="slide-content">
+      <div class="grid-2">
+        <div style="display: flex; flex-direction: column; justify-content: center; gap: 0.25in;">
+          <ul class="feature-list">
+            <li class="feature-item">
+              <span class="feature-bullet">1</span>
+              <span><strong>Practice KPI Cards:</strong> Aggregated summary metrics for total consultations, active patients, and documentation speed.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">2</span>
+              <span><strong>Throughput Trend Tracking:</strong> Visual daily consultation volume graphs over selectable ranges (7 Days, 30 Days, 90 Days).</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">3</span>
+              <span><strong>Clinical Diagnoses Breakdown:</strong> Categorization breakdown of frequent conditions (URTI, Diabetes, Hypertension, etc.).</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet">4</span>
+              <span><strong>Language Distribution:</strong> Proportion metrics monitoring consultation volume split across regional languages.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="screenshot-box">
+          <div class="screenshot-header">
+            <div class="browser-dots">
+              <div class="browser-dot dot-red"></div>
+              <div class="browser-dot dot-yellow"></div>
+              <div class="browser-dot dot-green"></div>
+            </div>
+            <div class="route-pill">/analytics</div>
+          </div>
+          <div class="screenshot-preview">
+            <img src="docs/screenshots/06_analytics_dashboard.png" alt="Practice Analytics Dashboard (/analytics)">
+          </div>
+          <div class="screenshot-proof">
+            <span class="proof-tag">Verification:</span> Proves clinical KPI tracking, consultation throughput aggregation, and regional language distribution metrics.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">Module Presentation & Verification</div>
+      <div class="slide-num">Slide 09</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 10: TEST CASES & SYSTEM VERIFICATION -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Section 4</div>
+        <div class="slide-title">Test Cases & System Verification</div>
+        <div class="slide-subtitle">Actual test files, assertion expectations, and verified execution status</div>
+      </div>
+      <div class="logo-badge">MEDILAB AI</div>
+    </div>
+
+    <div class="slide-content">
+      <table class="custom-table">
+        <thead>
+          <tr>
+            <th style="width: 12%;">Test ID</th>
+            <th style="width: 32%;">Test Name & Target Code</th>
+            <th style="width: 38%;">Expected Output</th>
+            <th style="width: 18%;">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>TC-01</strong></td>
+            <td>Patient ID Format & Sequential Generation<br><small style="color: #94a3b8;">backend/tests/unit/test_utils.py</small></td>
+            <td>Generates sequential ID matching format <code>PAT-YYYY-XXXXX</code> with correct 3 segments</td>
+            <td><span class="status-badge status-verified">VERIFIED</span></td>
+          </tr>
+          <tr>
+            <td><strong>TC-02</strong></td>
+            <td>Nutritional BMI Calculation & Categories<br><small style="color: #94a3b8;">backend/tests/unit/test_extraction.py</small></td>
+            <td>Calculates exact BMI value and categorizes into Underweight, Normal (22.86), or Obese (36.73)</td>
+            <td><span class="status-badge status-verified">VERIFIED</span></td>
+          </tr>
+          <tr>
+            <td><strong>TC-03</strong></td>
+            <td>Whisper Hardware Detection & Local Offline Transcribe<br><small style="color: #94a3b8;">backend/tests/unit/test_whisper_service.py (9 tests)</small></td>
+            <td>Detects CPU INT8 / CUDA float16 cleanly and transcribes WAV/PCM16 offline</td>
+            <td><span class="status-badge status-verified">VERIFIED</span></td>
+          </tr>
+          <tr>
+            <td><strong>TC-04</strong></td>
+            <td>Patients, Visits & Strict Spoken-Only Extraction API<br><small style="color: #94a3b8;">backend/tests/integration/test_patients_api.py & test_extraction_api.py (48 tests)</small></td>
+            <td>Persists patients/visits cleanly; extracts ONLY spoken complaints/tablets (zero hallucinated drugs)</td>
+            <td><span class="status-badge status-verified">VERIFIED</span></td>
+          </tr>
+          <tr>
+            <td><strong>TC-05</strong></td>
+            <td>Report Edit Persistence, Binary %PDF & QR Verification<br><small style="color: #94a3b8;">backend/tests/integration/test_visits_analytics_report_edit.py</small></td>
+            <td>Recompiles edits (X times/day, Hindi, ICD-10) into ReportLab A4 binary %PDF & validates QR checksum</td>
+            <td><span class="status-badge status-verified">VERIFIED</span></td>
+          </tr>
+          <tr>
+            <td><strong>TC-06</strong></td>
+            <td>Live Browser E2E Flow (:3000 &lt;-&gt; :8000 Chromium Verification)<br><small style="color: #94a3b8;">Playwright headless capture &amp; vitest unit suite</small></td>
+            <td>Login, patient search, live WAV Whisper extraction, Rx edit save, public QR verify &amp; analytics verified end-to-end</td>
+            <td><span class="status-badge status-verified">VERIFIED</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="font-size: 0.16in; color: #94a3b8; font-style: italic; margin-top: 4px;">
+        Verified Execution Summary: 233/233 backend pytest tests (unit, integration, security) passed cleanly on SQLite offline storage alongside live WebSocket PCM16 streaming &amp; Chromium UI verification.
+      </p>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">System Quality Assurance & Verification</div>
+      <div class="slide-num">Slide 10</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 11: IMPLEMENTATION STATUS -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Section 5</div>
+        <div class="slide-title">Implementation Status</div>
+        <div class="slide-subtitle">Current functional capabilities versus planned operational enhancements</div>
+      </div>
+      <div class="logo-badge">MEDILAB AI</div>
+    </div>
+
+    <div class="slide-content">
+      <div class="grid-2">
+        <div class="card card-highlight">
+          <div class="card-title" style="color: #D8CFBC;">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+            Completed / Working
+          </div>
+          <ul class="feature-list" style="gap: 0.22in; margin-top: 0.1in;">
+            <li class="feature-item">
+              <span class="feature-bullet" style="background: rgba(216, 207, 188, 0.2); border-color: #D8CFBC; color: #D8CFBC;">✓</span>
+              <span>Patient management registry with fast search, duplicate phone checking, and EHR visit logs.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet" style="background: rgba(216, 207, 188, 0.2); border-color: #D8CFBC; color: #D8CFBC;">✓</span>
+              <span>Offline-first SQLite &amp; cross-dialect PostgreSQL ORM, local filesystem storage fallback, and seeded clinician auth.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet" style="background: rgba(216, 207, 188, 0.2); border-color: #D8CFBC; color: #D8CFBC;">✓</span>
+              <span>Real-time PCM16 WebSocket streaming via cached faster-whisper (<code>tiny</code>/<code>base</code>/<code>small</code> CPU int8) + strict spoken-only extractor.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet" style="background: rgba(216, 207, 188, 0.2); border-color: #D8CFBC; color: #D8CFBC;">✓</span>
+              <span>Interactive prescription editor with tablet add/edit/delete, custom X times/day, OPD presets, and Hindi patient instructions.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet" style="background: rgba(216, 207, 188, 0.2); border-color: #D8CFBC; color: #D8CFBC;">✓</span>
+              <span>Real ReportLab A4 binary %PDF compilation, SHA-256 checksums, public QR verification, and live DB practice analytics.</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <div class="card-title" style="color: #b5ad9e;">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            Optional Scale &amp; Future Enhancements
+          </div>
+          <ul class="feature-list" style="gap: 0.22in; margin-top: 0.1in;">
+            <li class="feature-item">
+              <span class="feature-bullet" style="background: rgba(86, 84, 73, 0.3); border-color: #565449; color: #D8CFBC;">•</span>
+              <span>Dedicated NVIDIA CUDA GPU deployment for sub-second <code>base</code> / <code>small</code> / <code>large-v3</code> Whisper accuracy at scale.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet" style="background: rgba(86, 84, 73, 0.3); border-color: #565449; color: #D8CFBC;">•</span>
+              <span>Multi-clinic PostgreSQL + Redis + MinIO Docker Compose production rollout with managed object backups.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet" style="background: rgba(86, 84, 73, 0.3); border-color: #565449; color: #D8CFBC;">•</span>
+              <span>Automated WhatsApp and SMS prescription PDF dispatch directly to patient mobile numbers.</span>
+            </li>
+            <li class="feature-item">
+              <span class="feature-bullet" style="background: rgba(86, 84, 73, 0.3); border-color: #565449; color: #D8CFBC;">•</span>
+              <span>FHIR / HL7 standard integration for hospital management software (HMS) interoperability.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">Project Delivery Milestones</div>
+      <div class="slide-num">Slide 11</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 12: LIVE DEMONSTRATION FLOW -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Section 6</div>
+        <div class="slide-title">Live Demonstration Flow</div>
+        <div class="slide-subtitle">End-to-end clinical workflow execution in 6 structured steps</div>
+      </div>
+      <div class="logo-badge">MEDILAB AI</div>
+    </div>
+
+    <div class="slide-content">
+      <div class="flow-grid">
+        <div class="flow-step">
+          <div class="step-num">1</div>
+          <div class="step-title">Select Patient</div>
+          <div class="step-desc">Open Patient Registry, search existing patient record or register walk-in, click "Select & Scribe".</div>
+        </div>
+
+        <div class="flow-step">
+          <div class="step-num">2</div>
+          <div class="step-title">Setup Session</div>
+          <div class="step-desc">Verify microphone audio gain and select consultation speech language (e.g., Hindi / English).</div>
+        </div>
+
+        <div class="flow-step">
+          <div class="step-num">3</div>
+          <div class="step-title">Voice Scribe</div>
+          <div class="step-desc">Tap microphone button; speak naturally while observing 60 FPS live waveform and diarized speech.</div>
+        </div>
+
+        <div class="flow-step">
+          <div class="step-num">4</div>
+          <div class="step-title">Review Notes</div>
+          <div class="step-desc">Click "Stop & Scribe" to generate dialogue transcript; perform quick clinician review and corrections.</div>
+        </div>
+
+        <div class="flow-step">
+          <div class="step-num">5</div>
+          <div class="step-title">Build Rx</div>
+          <div class="step-desc">Click "Generate Smart Report", tap OPD drug presets, and select dosage pills with Hindi instructions.</div>
+        </div>
+
+        <div class="flow-step">
+          <div class="step-num">6</div>
+          <div class="step-title">Print & Verify</div>
+          <div class="step-desc">Review printable A4 clinical letterhead, download PDF, and scan QR code to demonstrate verification.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">Standard Operating Procedure & Demonstration</div>
+      <div class="slide-num">Slide 12</div>
+    </div>
+  </div>
+
+  <!-- SLIDE 13: OFFLINE & DEPLOYMENT ARCHITECTURE SUMMARY -->
+  <div class="slide">
+    <div class="slide-header">
+      <div class="slide-title-wrap">
+        <div class="section-badge">Section 7</div>
+        <div class="slide-title">Offline Readiness &amp; Verified Architecture</div>
+        <div class="slide-subtitle">Measured hardware behavior, zero-suggestion clinical safeguards, and local/Docker parity</div>
+      </div>
+      <div class="logo-badge">MEDILAB AI</div>
+    </div>
+
+    <div class="slide-content">
+      <div class="grid-2">
+        <div class="card card-highlight">
+          <div class="card-title"><span class="card-num">1</span>100% Offline Local Runtime</div>
+          <p><strong>Database &amp; Files:</strong> Zero-Docker local SQLite (<code>medilab_local.db</code>) + local storage fallback (<code>./storage</code>) switchable to PostgreSQL &amp; MinIO in Docker.</p>
+          <p><strong>Pre-Cached Whisper Weights:</strong> Offline CTranslate2 INT8 models (<code>tiny</code>, <code>base</code>, <code>small</code>) cached locally for air-gapped clinics.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span class="card-num">2</span>Measured CPU Whisper Speed (i5-6300U)</div>
+          <p><strong>Live Streaming (<code>tiny</code> int8):</strong> <code>0.33x–0.37x</code> RTF (9.71s speech in 3.23s–3.58s) with medical prompt biasing &amp; RMS silence gating.</p>
+          <p><strong>High-Accuracy Pass (<code>base</code> int8):</strong> <code>2.89x</code> RTF (28.05s for 9.71s speech) for complex generic drug spelling accuracy.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span class="card-num">3</span>Clinical Safety: Zero AI Hallucinations</div>
+          <p><strong>Strict Documentation Only:</strong> Extraction prompts &amp; deterministic parser record ONLY spoken complaints, vitals, and tablets explicitly stated by the doctor.</p>
+          <p><strong>Full Post-Consultation Control:</strong> Add, reorder, duplicate, or delete tablets, adjust <code>X times/day</code> doses, food timing, and Hindi notes anytime.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span class="card-num">4</span>Live Stack Launch &amp; Verification</div>
+          <p><strong>API Server:</strong> <code>uvicorn app.main:app --port 8000</code> (ReportLab binary <code>%PDF</code> + QR verification + 233/233 pytest).</p>
+          <p><strong>Demo Clinician Login:</strong> <code>doctor@hospital.com</code> / <code>DoctorPass123!</code> on <code>http://localhost:3000</code>.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="confidential">System Operations &amp; Offline Clinical Deployment</div>
+      <div class="slide-num">Slide 13</div>
+    </div>
+  </div>
+
+</body>
+</html>
