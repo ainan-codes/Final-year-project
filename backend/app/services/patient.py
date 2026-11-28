@@ -79,7 +79,7 @@ class PatientService:
         is_dup = await self.check_duplicate_phone(data.phone_primary)
         if is_dup:
             raise AlreadyExistsError(
-                f"Patient with phone number {data.phone_primary} already exists"
+                f"Patient with phone number {data.phone_primary}"
             )
 
         # Generate patient ID
@@ -117,11 +117,19 @@ class PatientService:
             self.db.add(patient)
             await self.db.commit()
             await self.db.refresh(patient)
-        except Exception:
+        except Exception as exc:
             try:
                 await self.db.rollback()
             except Exception:
                 pass
+            from sqlalchemy.exc import IntegrityError
+
+            if isinstance(exc, IntegrityError):
+                if await self.check_duplicate_phone(data.phone_primary):
+                    raise AlreadyExistsError(
+                        f"Patient with phone number {data.phone_primary}"
+                    ) from exc
+                raise
             DEV_PATIENTS.insert(0, patient)
 
         return patient
@@ -137,7 +145,7 @@ class PatientService:
         for p in DEV_PATIENTS:
             if p.id == patient_uuid:
                 return p
-        raise NotFoundError(f"Patient with ID {patient_uuid} not found")
+        raise NotFoundError("Patient", str(patient_uuid))
 
     async def get_by_patient_id(self, patient_id: str) -> Patient:
         """Get patient by patient_id (PAT-YYYY-XXXXX)."""
@@ -150,7 +158,7 @@ class PatientService:
         for p in DEV_PATIENTS:
             if p.patient_id == patient_id:
                 return p
-        raise NotFoundError(f"Patient with ID {patient_id} not found")
+        raise NotFoundError("Patient", patient_id)
 
     async def get_all(
         self,

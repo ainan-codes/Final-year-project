@@ -47,7 +47,7 @@ async def create_patient(
     except AlreadyExistsError as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=str(e),
+            detail=e.detail,
         )
 
 
@@ -153,7 +153,7 @@ async def get_patient(
     except NotFoundError as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(e),
+            detail=e.detail,
         )
 
 
@@ -185,7 +185,7 @@ async def update_patient(
     except NotFoundError as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(e),
+            detail=e.detail,
         )
 
 
@@ -214,7 +214,7 @@ async def delete_patient(
     except NotFoundError as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(e),
+            detail=e.detail,
         )
 
 
@@ -255,5 +255,5 @@ async def get_patient_history(
     except NotFoundError as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(e),
+            detail=e.detail,
         )

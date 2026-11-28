@@ -31,9 +31,9 @@ class Patient(Base, UUIDMixin, TimestampMixin):
     gender: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     blood_group: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
 
-    # Contact
+    # Contact (non-unique at table level so archived/deleted patients release phone numbers for re-registration)
     phone_primary: Mapped[str] = mapped_column(
-        String(20), unique=True, nullable=False, index=True
+        String(20), unique=False, nullable=False, index=True
     )
     phone_secondary: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

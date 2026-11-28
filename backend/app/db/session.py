@@ -42,6 +42,26 @@ async_session_maker = async_sessionmaker(
 )
 
 
+async def _migrate_sqlite_patient_phone_index(conn: Any) -> None:
+    """Drop legacy unique constraint on patients.phone_primary so archived patients do not block reuse."""
+    from sqlalchemy import text
+
+    idx_rows = (
+        await conn.execute(
+            text(
+                "SELECT name, sql FROM sqlite_master "
+                "WHERE type='index' AND tbl_name='patients'"
+            )
+        )
+    ).fetchall()
+    for idx_name, idx_sql in idx_rows:
+        if idx_name == "ix_patients_phone_primary" and idx_sql and "UNIQUE" in idx_sql.upper():
+            await conn.execute(text("DROP INDEX IF EXISTS ix_patients_phone_primary"))
+            await conn.execute(
+                text("CREATE INDEX IF NOT EXISTS ix_patients_phone_primary ON patients (phone_primary)")
+            )
+
+
 async def init_db() -> None:
     """Create database schema on SQLite/local startups and seed demo doctor if enabled."""
     import app.models  # noqa: F401 - register all ORM models with Base.metadata
@@ -50,6 +70,7 @@ async def init_db() -> None:
     if settings.is_sqlite:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await _migrate_sqlite_patient_phone_index(conn)
 
     if settings.AUTO_SEED_DEMO_DATA:
         await _seed_default_doctor()

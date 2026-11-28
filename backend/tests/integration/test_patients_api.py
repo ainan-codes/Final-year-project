@@ -541,6 +541,25 @@ class TestPatientDelete:
         get_response = await authenticated_client.get(f"/api/v1/patients/{patient_id}")
         assert get_response.json()["status"] == "archived"
 
+        # Deleted/archived patient's phone number must be reusable for new registration
+        dup_check = await authenticated_client.get(
+            "/api/v1/patients/check-phone?phone=+919876543270"
+        )
+        assert dup_check.status_code == 200
+        assert dup_check.json()["is_duplicate"] is False
+
+        recreate_resp = await authenticated_client.post(
+            "/api/v1/patients",
+            json={
+                "first_name": "Recreated",
+                "last_name": "Patient",
+                "phone_primary": "+919876543270",
+            },
+        )
+        assert recreate_resp.status_code == 201, recreate_resp.text
+        assert recreate_resp.json()["phone_primary"] == "+919876543270"
+        assert recreate_resp.json()["id"] != patient_id
+
     async def test_delete_patient_not_found(self, authenticated_client: AsyncClient):
         """Test deleting non-existent patient."""
         response = await authenticated_client.delete(

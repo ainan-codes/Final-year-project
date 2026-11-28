@@ -23,12 +23,13 @@ class PatientRepository(BaseRepository[Patient]):
         )
         return result.scalar_one_or_none()
 
-    async def get_by_phone(self, phone: str) -> Optional[Patient]:
-        """Get patient by primary phone number."""
-        result = await self.db.execute(
-            select(Patient).where(Patient.phone_primary == phone)
-        )
-        return result.scalar_one_or_none()
+    async def get_by_phone(self, phone: str, include_archived: bool = False) -> Optional[Patient]:
+        """Get active patient by primary phone number (excludes soft-deleted/archived patients by default)."""
+        query = select(Patient).where(Patient.phone_primary == phone)
+        if not include_archived:
+            query = query.where(Patient.status != "archived")
+        result = await self.db.execute(query.limit(1))
+        return result.scalars().first()
 
     async def search(
         self,
