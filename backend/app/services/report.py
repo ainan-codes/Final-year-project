@@ -760,10 +760,14 @@ class ReportService:
         css_path = self.styles_dir / "report.css"
         inline_css = css_path.read_text(encoding="utf-8") if css_path.exists() else ""
         qr_b64 = qr_code_base64 or self._generate_qr_code(context.qr_code_url or "")
-        return template.render(
+        rendered = template.render(
             **context.model_dump(),
             qr_code_base64=qr_b64,
             inline_css=inline_css,
+        )
+        return rendered.replace(
+            "<!-- INLINE_REPORT_CSS -->",
+            f"<style>\n{inline_css}\n    </style>",
         )
 
     def _generate_qr_png_bytes(self, data: Optional[str]) -> Optional[bytes]:
@@ -957,7 +961,9 @@ class ReportService:
             stripped = re.sub(r"\s+", " ", stripped).strip()
             story.append(Paragraph("MediLab Clinical Dossier", title_style))
             story.append(Spacer(1, 6))
-            story.append(Paragraph(self._esc(stripped[:4000] or "Clinical Report"), body_style))
+            raw_text = stripped or "Clinical Report"
+            for start in range(0, min(len(raw_text), 20000), 1000):
+                story.append(Paragraph(self._esc(raw_text[start : start + 1000]), body_style))
             doc.build(story)
             return buf.getvalue()
 
@@ -1154,7 +1160,28 @@ class ReportService:
             story.append(assess_tbl)
             if context.clinical_notes:
                 story.append(Spacer(1, 4))
-                story.append(Paragraph(f"<b>Clinician Notes:</b> {self._esc(context.clinical_notes)}", body_style))
+                notes_text = str(context.clinical_notes).strip()
+                # Split long multi-paragraph notes (e.g. 1-hour consultations) into bounded Paragraphs to prevent ReportLab LayoutError
+                paragraphs: list[str] = []
+                for block in notes_text.splitlines():
+                    block = block.strip()
+                    if not block:
+                        continue
+                    while len(block) > 900:
+                        split_at = block.rfind(". ", 400, 900)
+                        if split_at == -1:
+                            split_at = block.rfind(" ", 400, 900)
+                        if split_at == -1:
+                            split_at = 900
+                        else:
+                            split_at += 1
+                        paragraphs.append(block[:split_at].strip())
+                        block = block[split_at:].strip()
+                    if block:
+                        paragraphs.append(block)
+                for idx_p, para in enumerate(paragraphs[:40]):
+                    prefix = "<b>Clinician Notes:</b> " if idx_p == 0 else ""
+                    story.append(Paragraph(f"{prefix}{self._esc(para)}", body_style))
 
         # 6. Prescription Table (with M-A-E-N visual slots & bilingual instructions)
         if context.include_prescription and context.prescription:
@@ -1206,7 +1233,7 @@ class ReportService:
                         Paragraph(self._esc(dur_txt), body_style),
                         Paragraph("<br/>".join(guid_lines), body_style),
                     ])
-                med_tbl = Table(med_rows, colWidths=[7 * mm, 46 * mm, 21 * mm, 42 * mm, 21 * mm, 45 * mm])
+                med_tbl = Table(med_rows, colWidths=[7 * mm, 46 * mm, 21 * mm, 42 * mm, 21 * mm, 45 * mm], repeatRows=1)
                 med_styles = [
                     ("BACKGROUND", (0, 0), (-1, 0), pine),
                     ("GRID", (0, 0), (-1, -1), 0.45, rule),

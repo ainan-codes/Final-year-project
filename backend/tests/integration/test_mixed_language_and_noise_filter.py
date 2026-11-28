@@ -402,3 +402,93 @@ async def test_seed_default_patients_is_idempotent(
 
     rows = (await db_session.execute(select(Patient).order_by(Patient.patient_id))).scalars().all()
     assert [p.patient_id for p in rows] == ["PAT-2026-00001", "PAT-2026-00002"]
+
+
+def test_phonetic_medication_normalization_fixes_paracetamol_slips() -> None:
+    """Common Whisper mishearings of medications normalize to exact pharma names without inventing drugs."""
+    from app.services.speech_to_text import normalize_clinical_speech_terms
+
+    noisy_stt = (
+        "Take tablet paracemol 500mg twice daily after food, "
+        "capsule pantaprazole 40mg empty stomach, and azithromysin 500mg once daily."
+    )
+    fixed = normalize_clinical_speech_terms(noisy_stt)
+    assert "Paracetamol" in fixed
+    assert "Pantoprazole" in fixed
+    assert "Azithromycin" in fixed
+
+    parsed = parse_transcript_strict("Patient has fever. Take tablet para seem all 500mg three times a day.")
+    meds = parsed["prescription"]["medications"]
+    assert meds and meds[0]["name"] == "Paracetamol"
+    assert meds[0]["dosage"] == "500mg"
+    assert meds[0]["times_per_day"] == 3
+
+
+@pytest.mark.asyncio
+async def test_async_transcription_job_and_long_report_pdf_generation(
+    authenticated_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Async upload queue supports non-blocking transcription polling and 1h-length notes build clean PDFs."""
+    import asyncio
+    from app.schemas.report import (
+        DoctorInfo,
+        HospitalInfo,
+        MedicationInfo,
+        PatientInfo,
+        PrescriptionInfo,
+        ReportTemplateContext,
+    )
+    from app.services.report import ReportService
+
+    monkeypatch.setattr(settings, "WHISPER_MODEL", "tiny")
+
+    wav_bytes = (FIXTURES_DIR / "en_fever_rx.wav").read_bytes()
+    start_resp = await authenticated_client.post(
+        "/api/v1/recording/transcribe-async",
+        files={"file": ("consultation.wav", wav_bytes, "audio/wav")},
+        data={"language": "en", "model_size": "tiny"},
+    )
+    assert start_resp.status_code == 202, start_resp.text
+    job_id = start_resp.json()["job_id"]
+
+    final_job = None
+    for _ in range(80):
+        poll = await authenticated_client.get(f"/api/v1/recording/transcribe-jobs/{job_id}")
+        assert poll.status_code == 200
+        body = poll.json()
+        if body["status"] in {"completed", "failed"}:
+            final_job = body
+            break
+        await asyncio.sleep(0.25)
+
+    assert final_job is not None and final_job["status"] == "completed", final_job
+    assert final_job["progress_pct"] == 100
+    assert final_job["result"] and "fever" in final_job["result"]["text"].lower()
+
+    missing_poll = await authenticated_client.get("/api/v1/recording/transcribe-jobs/nonexistent-job")
+    assert missing_poll.status_code == 404
+
+    # Long 1-hour-scale clinical notes (18,000+ chars) must paginate cleanly in ReportLab without LayoutError
+    svc = ReportService(db=None)  # type: ignore[arg-type]
+    huge_notes = "Patient reported persistent fever and throat soreness over three days. " * 260
+    ctx = ReportTemplateContext(
+        report_id="RPT-LONG-0001",
+        report_number="RPT-LONG-0001",
+        report_type="full",
+        report_status="generated",
+        visit_date="28 Nov 2026",
+        hospital=HospitalInfo(name="MediLab Clinic"),
+        doctor=DoctorInfo(name="Dr. Rajesh Sharma", qualification="MBBS, MD"),
+        patient=PatientInfo(name="Rahul Sharma", id="PAT-2026-00001"),
+        chief_complaint="Fever and cough",
+        diagnosis="Viral URI",
+        clinical_notes=huge_notes,
+        prescription=PrescriptionInfo(
+            medications=[MedicationInfo(name="Paracetamol", dosage="500mg", frequency="twice daily", times_per_day=2)]
+        ),
+        qr_code_url="http://localhost:3000/reports/verify/RPT-LONG-0001",
+    )
+    pdf_bytes = svc._generate_reportlab_pdf("<html></html>", context=ctx)
+    assert pdf_bytes.startswith(b"%PDF")
+    assert len(pdf_bytes) > 2000

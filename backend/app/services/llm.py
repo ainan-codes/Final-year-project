@@ -572,16 +572,53 @@ def parse_transcript_strict(transcript: str) -> dict[str, Any]:
 
     # Common Indian clinical & generic medication names for clauses where "tablet" word wasn't repeated
     known_drug_names = (
-        r"paracetamol|dolo|dollo|crocin|azithromycin|amoxicillin|augmentin|amoxyclav|pantoprazole|pan\s*40|"
-        r"omeprazole|rabeprazole|cetirizine|levocetirizine|montair|montelukast|ibuprofen|combiflam|"
-        r"diclofenac|aceclofenac|metformin|glimepiride|amlodipine|telmisartan|atorvastatin|rosuvastatin|"
-        r"ondansetron|domperidone|ors|electral|zinc|vitamin|calcium|azithral|cefixime|ciprofloxacin|ofloxacin|"
+        r"paracetamol|paracemol|parasetamol|paracitamol|parasitamol|paracetemol|paracetmol|"
+        r"para\s+set\s+a\s+mol\w*|para\s+seem\s+all|para\s+sita\s+mall|"
+        r"dolo|dollo|crocin|azithromycin|azithromysin|azitromicin|amoxicillin|amoxycillin|amoxisilin|augmentin|augmentine|"
+        r"amoxyclav|pantoprazole|pantaprazole|pantoprazol|pentoprazole|pan\s*40|"
+        r"omeprazole|rabeprazole|cetirizine|cetrizine|setirizine|citrizine|levocetirizine|levocetrizine|"
+        r"montair|montelukast|montelucast|ibuprofen|ibuprufen|combiflam|combiflame|"
+        r"diclofenac|aceclofenac|metformin|metformine|glimepiride|amlodipine|amlodipin|telmisartan|telmisarton|"
+        r"atorvastatin|rosuvastatin|ondansetron|ondansetrone|domperidone|domperidon|ors|electral|zinc|vitamin|calcium|"
+        r"azithral|cefixime|cefixim|ciprofloxacin|ciprofloxasin|ofloxacin|"
         r"metronidazole|doxycycline|prednisolone|salbutamol|budesonide|thyroxine|eltroxin|calpol|"
         r"पैरासिटामोल|डोलो|एज़िथ्रोमाइसिन|अमोक्सिसिलिन|पैंटोप्राज़ोल|सेटिरिज़िन|मेटफॉर्मिन|आइबुप्रोफेन|कॉम्बिफ्लैम|"
         r"പാരസെറ്റമോൾ|ഡോളോ|അസിത്രോമൈസിൻ|അമോക്സിസിലിൻ|പാന്റോപ്രാസോൾ|സെറ്റിരിസിൻ|മെറ്റ്ഫോർമിൻ"
     )
 
     phonetic_drug_canonical = {
+        "paracemol": "Paracetamol",
+        "parasetamol": "Paracetamol",
+        "paracitamol": "Paracetamol",
+        "parasitamol": "Paracetamol",
+        "paracetemol": "Paracetamol",
+        "paracetmol": "Paracetamol",
+        "para set a mole": "Paracetamol",
+        "para set a mol": "Paracetamol",
+        "para seem all": "Paracetamol",
+        "para sita mall": "Paracetamol",
+        "pantaprazole": "Pantoprazole",
+        "pantoprazol": "Pantoprazole",
+        "pentoprazole": "Pantoprazole",
+        "azithromysin": "Azithromycin",
+        "azitromicin": "Azithromycin",
+        "amoxycillin": "Amoxicillin",
+        "amoxisilin": "Amoxicillin",
+        "augmentine": "Augmentin",
+        "cetrizine": "Cetirizine",
+        "setirizine": "Cetirizine",
+        "citrizine": "Cetirizine",
+        "levocetrizine": "Levocetirizine",
+        "montelucast": "Montelukast",
+        "ibuprufen": "Ibuprofen",
+        "combiflame": "Combiflam",
+        "metformine": "Metformin",
+        "amlodipin": "Amlodipine",
+        "telmisarton": "Telmisartan",
+        "ondansetrone": "Ondansetron",
+        "domperidon": "Domperidone",
+        "cefixim": "Cefixime",
+        "ciprofloxasin": "Ciprofloxacin",
         "dollo": "Dolo",
         "dolos": "Dolo",
         "pan 40": "Pantoprazole",
@@ -849,7 +886,11 @@ def parse_transcript_strict(transcript: str) -> dict[str, Any]:
         "symptoms": {
             "chief_complaint": chief_complaint,
             "symptoms": found_symptoms or None,
-            "history_of_present_illness": text if len(text) > 10 else None,
+            "history_of_present_illness": (
+                f"{text[:5950].rsplit('.', 1)[0]}."
+                if len(text) > 6000
+                else (text if len(text) > 10 else None)
+            ),
             "diagnosis": diagnosis,
         },
         "prescription": {
@@ -937,12 +978,13 @@ class LLMService:
         try:
             client = self._get_client()
             sys_msg = system_prompt or STRICT_CLINICAL_SYSTEM_PROMPT
+            effective_prompt = prompt if len(prompt) <= 45000 else f"{prompt[:22000]}\n...\n{prompt[-22000:]}"
             for _ in range(max_retries):
                 response = client.chat.completions.create(
                     model=self.model,
                     messages=[
                         {"role": "system", "content": sys_msg},
-                        {"role": "user", "content": prompt},
+                        {"role": "user", "content": effective_prompt},
                     ],
                     temperature=temperature,
                     max_tokens=2048,
@@ -1020,15 +1062,17 @@ class OllamaLLMService:
         max_retries: int = 1,
     ) -> tuple[Optional[T], float]:
         sys_msg = system_prompt or STRICT_CLINICAL_SYSTEM_PROMPT
+        effective_prompt = prompt if len(prompt) <= 24000 else f"{prompt[:12000]}\n...\n{prompt[-11500:]}"
+        req_timeout = min(120.0, 25.0 + len(effective_prompt) / 500.0)
         try:
-            async with httpx.AsyncClient(timeout=25.0) as client:
+            async with httpx.AsyncClient(timeout=req_timeout) as client:
                 resp = await client.post(
                     f"{self.base_url}/api/chat",
                     json={
                         "model": self.model,
                         "messages": [
                             {"role": "system", "content": sys_msg},
-                            {"role": "user", "content": prompt},
+                            {"role": "user", "content": effective_prompt},
                         ],
                         "format": "json",
                         "stream": False,
