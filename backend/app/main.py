@@ -20,17 +20,24 @@ logger = get_logger(__name__)
 
 
 async def _warmup_whisper_background() -> None:
-    """Pre-load the low-latency streaming Whisper model asynchronously so first recording has no cold delay."""
+    """Pre-load streaming and primary Whisper models + CTranslate2 buffers in background."""
     try:
         from app.services.speech_to_text import get_stt_service
 
         stt = get_stt_service("en")
-        await asyncio.to_thread(stt.stream_whisper_service._get_model)
+        await asyncio.to_thread(stt.stream_whisper_service.warmup)
         logger.info(
             "Whisper streaming model warmed in memory",
             model=stt.stream_whisper_service.model_size,
             device=stt.stream_whisper_service.device,
         )
+        if stt.whisper_service.model_size != stt.stream_whisper_service.model_size:
+            await asyncio.to_thread(stt.whisper_service.warmup)
+            logger.info(
+                "Whisper high-accuracy model warmed in memory",
+                model=stt.whisper_service.model_size,
+                device=stt.whisper_service.device,
+            )
     except Exception as exc:
         logger.warning("Background Whisper warmup skipped", error=str(exc))
 

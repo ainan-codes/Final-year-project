@@ -22,7 +22,7 @@ import tempfile
 import time
 import wave
 from pathlib import Path
-from typing import Any, AsyncGenerator, Optional
+from typing import Any, AsyncGenerator, Callable, Optional
 
 import numpy as np
 
@@ -172,9 +172,17 @@ def _is_pyav_available() -> bool:
         return False
 
 
-def _decode_audio_with_pyav(audio_data: bytes) -> Optional[tuple[np.ndarray, float]]:
-    """Decode compressed audio containers in-process using bundled PyAV (no external ffmpeg binary)."""
-    if not audio_data:
+def _resolve_cpu_threads() -> int:
+    """Resolve optimal intra-op CPU threads (0 in settings = auto up to 8 cores)."""
+    configured = int(getattr(settings, "WHISPER_CPU_THREADS", 0) or 0)
+    if configured > 0:
+        return max(2, configured)
+    return min(8, max(2, os.cpu_count() or 4))
+
+
+def _decode_audio_with_pyav(source: bytes | str | Path) -> Optional[tuple[np.ndarray, float]]:
+    """Decode compressed audio bytes or disk files in-process using bundled PyAV (no external ffmpeg binary)."""
+    if not source:
         return None
     try:
         import av
@@ -182,8 +190,9 @@ def _decode_audio_with_pyav(audio_data: bytes) -> Optional[tuple[np.ndarray, flo
         return None
 
     chunks: list[np.ndarray] = []
+    open_target: Any = io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else str(source)
     try:
-        with av.open(io.BytesIO(audio_data)) as container:
+        with av.open(open_target) as container:
             audio_streams = [s for s in container.streams if s.type == "audio"]
             if not audio_streams:
                 return None
@@ -210,6 +219,67 @@ def _decode_audio_with_pyav(audio_data: bytes) -> Optional[tuple[np.ndarray, flo
     audio_f32 = np.clip(np.concatenate(chunks), -1.0, 1.0).astype(np.float32, copy=False)
     duration = round(float(audio_f32.size) / 16000.0, 3)
     return audio_f32, duration
+
+
+def decode_audio_file_to_float32(file_path: str | Path) -> tuple[np.ndarray, float]:
+    """Stream-decode an audio file from disk (supports 1-hour+ WAV/MP3/M4A/OGG/WebM without duplicate RAM copies)."""
+    path = Path(file_path)
+    if not path.exists() or path.stat().st_size == 0:
+        return np.zeros(0, dtype=np.float32), 0.0
+
+    # Fast path for standard uncompressed RIFF WAV
+    try:
+        with open(path, "rb") as fh:
+            hdr = fh.read(12)
+        if len(hdr) >= 12 and hdr[:4] == b"RIFF" and hdr[8:12] == b"WAVE":
+            with wave.open(str(path), "rb") as wf:
+                nch = wf.getnchannels()
+                sr = wf.getframerate()
+                sw = wf.getsampwidth()
+                if sw == 2 and wf.getnframes() > 0:
+                    pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+                    if nch > 1:
+                        pcm = pcm.reshape(-1, nch).mean(axis=1)
+                    if sr != 16000 and pcm.size > 0:
+                        new_len = max(1, int(round(pcm.size * 16000.0 / float(sr))))
+                        x_old = np.linspace(0.0, 1.0, num=pcm.size, endpoint=False)
+                        x_new = np.linspace(0.0, 1.0, num=new_len, endpoint=False)
+                        pcm = np.interp(x_new, x_old, pcm).astype(np.float32)
+                    return pcm, round(float(pcm.size) / 16000.0, 3)
+    except Exception as exc:
+        logger.debug("Fast disk WAV decode failed, falling back to PyAV/ffmpeg: %s", exc)
+
+    decoded = _decode_audio_with_pyav(path)
+    if decoded is not None:
+        return decoded
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin:
+        proc = subprocess.run(
+            [
+                ffmpeg_bin,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(path),
+                "-ar",
+                "16000",
+                "-ac",
+                "1",
+                "-f",
+                "f32le",
+                "pipe:1",
+            ],
+            capture_output=True,
+            timeout=600,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            arr = np.frombuffer(proc.stdout, dtype="<f4").copy()
+            return arr, round(float(arr.size) / 16000.0, 3)
+
+    return np.zeros(0, dtype=np.float32), 0.0
 
 
 def decode_audio_bytes_to_float32(
@@ -279,12 +349,15 @@ def decode_audio_bytes_to_float32(
                 ],
                 input=audio_data,
                 capture_output=True,
-                timeout=30,
+                timeout=600,
                 check=False,
             )
             if proc.returncode == 0 and proc.stdout:
                 arr = np.frombuffer(proc.stdout, dtype="<f4").copy()
                 return arr, round(float(arr.size) / 16000.0, 3)
+            decoded = _decode_audio_with_pyav(audio_data)
+            if decoded is not None:
+                return decoded
             logger.warning("ffmpeg decode failed: %s", proc.stderr.decode("utf-8", "ignore")[:200])
             return np.zeros(0, dtype=np.float32), 0.0
         if not allow_raw_pcm:
@@ -327,6 +400,9 @@ def has_repetition_loop(text: str) -> bool:
         return False
     # Repeated 2-12 char tokens/phrases 4+ consecutive times (e.g. '10-10-10-10', 'ha ha ha ha')
     if re.search(r"(.{2,12}?)\1{3,}", cleaned):
+        return True
+    # Repeated comma/space-separated words 4+ consecutive times (e.g. 'Doctor, Doctor, Doctor, Doctor')
+    if re.search(r"\b([a-zA-Z]{2,20})(?:[\s,;]+\1\b){3,}", cleaned, re.IGNORECASE):
         return True
     # Repeated punctuation/glyph run (e.g. '۔۔۔۔۔۔')
     if re.search(r"([^\w\s])\1{5,}", cleaned):
@@ -444,6 +520,57 @@ def split_speech_utterances(
     return chunks or [(0.0, round(total_samples / float(sample_rate), 3), audio_f32)]
 
 
+MEDICAL_HOTWORDS = (
+    "Paracetamol, Dolo 650, Crocin, Azithromycin, Amoxicillin, Augmentin, "
+    "Pantoprazole, Rabeprazole, Omeprazole, Cetirizine, Levocetirizine, Montelukast, "
+    "Ibuprofen, Combiflam, Diclofenac, Metformin, Glimepiride, Amlodipine, "
+    "Telmisartan, Atorvastatin, Cefixime, Ciprofloxacin, Ondansetron, Domperidone"
+)
+
+_PHONETIC_TERM_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\b(?:paracemol|parasetamol|paracitamol|parasitamol|paracetemol|paracetmol|pacetemol|para\s+set\s+a\s+mol\w*|para\s+seem\s+all|para\s+sita\s+mall|paraceta\s+mall)\b", re.I), "Paracetamol"),
+    (re.compile(r"\b(?:pantaprazole|pantoprazol|pentoprazole|panto\s+prazole)\b", re.I), "Pantoprazole"),
+    (re.compile(r"\b(?:azithromysin|azitromicin|azithro\s+mycin)\b", re.I), "Azithromycin"),
+    (re.compile(r"\b(?:amoxycillin|amoxisilin|amoxi\s+cillin)\b", re.I), "Amoxicillin"),
+    (re.compile(r"\b(?:augmentine|aug\s+mentin)\b", re.I), "Augmentin"),
+    (re.compile(r"\b(?:cetrizine|setirizine|citrizine|cetirizin)\b", re.I), "Cetirizine"),
+    (re.compile(r"\b(?:levocetrizine|levo\s+cetirizine)\b", re.I), "Levocetirizine"),
+    (re.compile(r"\b(?:montelucast|monti\s+lukast)\b", re.I), "Montelukast"),
+    (re.compile(r"\b(?:metformine|met\s+formin)\b", re.I), "Metformin"),
+    (re.compile(r"\b(?:telmisarton|telmi\s+sartan)\b", re.I), "Telmisartan"),
+    (re.compile(r"\b(?:amlodipin|amlo\s+dipine)\b", re.I), "Amlodipine"),
+    (re.compile(r"\b(?:ibuprufen|ibu\s+profen)\b", re.I), "Ibuprofen"),
+    (re.compile(r"\b(?:combiflame|combi\s+flam)\b", re.I), "Combiflam"),
+    (re.compile(r"\b(?:cefixim|sefixime)\b", re.I), "Cefixime"),
+    (re.compile(r"\b(?:ciprofloxasin|cipro\s+floxacin)\b", re.I), "Ciprofloxacin"),
+    (re.compile(r"\b(?:domperidon|dom\s+peridone)\b", re.I), "Domperidone"),
+    (re.compile(r"\b(?:ondansetrone|ondan\s+setron)\b", re.I), "Ondansetron"),
+    (re.compile(r"\b(?:dollo|dolos)\b", re.I), "Dolo"),
+    (re.compile(r"\b(tablet|tab\.?|cap\.?|take)\s+dollar\s*(650|500)\b", re.I), r"\1 Dolo \2"),
+)
+
+
+def normalize_clinical_speech_terms(text: str) -> str:
+    """Correct common Whisper phonetic slips of clinical medication names cleanly."""
+    out = text or ""
+    if not out.strip():
+        return out
+    for pattern, repl in _PHONETIC_TERM_RULES:
+        out = pattern.sub(repl, out)
+    return out
+
+
+def _build_hotwords(
+    resolved_lang: Optional[str],
+    raw_lang: Optional[str] = None,
+) -> Optional[str]:
+    """Supply medical drug hotwords ONLY in dedicated English mode so auto/Hinglish decoding never loops."""
+    raw_norm = (raw_lang or "").strip().lower()
+    if resolved_lang == "en" and raw_norm != "hinglish":
+        return MEDICAL_HOTWORDS
+    return None
+
+
 def _build_initial_prompt(
     resolved_lang: Optional[str],
     raw_lang: Optional[str] = None,
@@ -514,21 +641,57 @@ class OpenSourceWhisperService:
     """Open-Source Whisper Speech-to-Text Service with local CPU/GPU portability."""
 
     _model_cache: dict[str, Any] = {}
+    _batched_cache: dict[str, Any] = {}
 
     def __init__(self, language: str = "en", model_size: Optional[str] = None):
         self.language = WHISPER_LANGUAGE_MAPPING.get(language, language or "en")
-        requested_model = model_size or getattr(settings, "WHISPER_MODEL", "base")
+        requested_model = model_size or getattr(settings, "WHISPER_MODEL", "small")
         cached = _list_cached_whisper_models()
         # In offline setups, prefer cached model automatically if requested model is missing locally
         if requested_model not in cached and cached and getattr(settings, "WHISPER_LOCAL_ONLY", False):
-            requested_model = "base" if "base" in cached else cached[0]
+            requested_model = "small" if "small" in cached else ("base" if "base" in cached else cached[0])
         self.model_size = requested_model
         self.device, self.compute_type = detect_device_and_compute_type()
-        self.cpu_threads = max(2, int(getattr(settings, "WHISPER_CPU_THREADS", 4)))
+        self.cpu_threads = _resolve_cpu_threads()
 
     def is_model_loaded(self) -> bool:
         cache_key = f"{self.model_size}_{self.device}_{self.compute_type}"
         return cache_key in OpenSourceWhisperService._model_cache
+
+    def warmup(self) -> None:
+        """Load model, BatchedInferencePipeline, and pre-JIT CTranslate2 buffers with tiny silence pass."""
+        engine, model = self._get_model()
+        if engine == "faster-whisper" and model is not None:
+            self._get_batched_pipeline()
+            try:
+                list(
+                    model.transcribe(
+                        np.zeros(3200, dtype=np.float32),
+                        vad_filter=False,
+                        beam_size=1,
+                        condition_on_previous_text=False,
+                    )[0]
+                )
+            except Exception:
+                pass
+
+    def _get_batched_pipeline(self) -> Any:
+        """Return cached faster-whisper BatchedInferencePipeline for fast multi-minute / 1h audio."""
+        cache_key = f"{self.model_size}_{self.device}_{self.compute_type}"
+        if cache_key in OpenSourceWhisperService._batched_cache:
+            return OpenSourceWhisperService._batched_cache[cache_key]
+        engine, model = self._get_model()
+        if engine != "faster-whisper" or model is None:
+            return None
+        try:
+            from faster_whisper import BatchedInferencePipeline
+
+            pipeline = BatchedInferencePipeline(model=model)
+            OpenSourceWhisperService._batched_cache[cache_key] = pipeline
+            return pipeline
+        except Exception as exc:
+            logger.debug("BatchedInferencePipeline unavailable: %s", exc)
+            return None
 
     def _get_model(self) -> tuple[Optional[str], Any]:
         """Load and cache Whisper model, preferring offline HF cache before network fetch."""
@@ -589,8 +752,9 @@ class OpenSourceWhisperService:
         beam_size: Optional[int] = None,
         is_final: bool = True,
         rms_threshold: float = 0.0035,
+        progress_callback: Optional[Callable[[float, float, str], None]] = None,
     ) -> TranscriptResult:
-        """Transcribe a normalized mono 16kHz float32 numpy waveform with RMS silence gating."""
+        """Transcribe a normalized mono 16kHz float32 numpy waveform with RMS silence gating & batched long-audio acceleration."""
         started = time.perf_counter()
         raw_lang = language or self.language
         lang = resolve_whisper_language(raw_lang)
@@ -603,7 +767,7 @@ class OpenSourceWhisperService:
                 confidence=0.0,
                 language=lang or raw_lang or "auto",
                 duration_seconds=duration,
-                engine="faster-whisper",
+                engine=f"faster-whisper-{self.model_size}",
                 device=f"{self.device}/{self.compute_type}",
                 latency_ms=0,
             )
@@ -616,7 +780,7 @@ class OpenSourceWhisperService:
                 confidence=0.0,
                 language=lang or raw_lang or "auto",
                 duration_seconds=duration,
-                engine="faster-whisper",
+                engine=f"faster-whisper-{self.model_size}",
                 device=f"{self.device}/{self.compute_type}",
                 latency_ms=max(1, int((time.perf_counter() - started) * 1000)),
             )
@@ -629,30 +793,59 @@ class OpenSourceWhisperService:
                 else (1 if not is_final else getattr(settings, "WHISPER_BEAM_SIZE", 1))
             )
             vad_filter = getattr(settings, "WHISPER_VAD_FILTER", True)
+            batched_pipeline = self._get_batched_pipeline() if audio_f32.size >= 16000 * 15 else None
 
             def _decode_slice(
                 chunk_f32: np.ndarray,
                 slice_lang_arg: Optional[str],
                 time_offset: float,
+                report_progress: bool = False,
+                use_hints: bool = True,
             ) -> tuple[list[dict[str, Any]], str, list[str], float]:
-                slice_prompt = _build_initial_prompt(slice_lang_arg, raw_lang if slice_lang_arg is None else slice_lang_arg)
-                segments_iter, info = model.transcribe(
-                    chunk_f32,
-                    language=slice_lang_arg,
-                    beam_size=effective_beam,
-                    initial_prompt=slice_prompt,
-                    vad_filter=vad_filter,
-                    condition_on_previous_text=False,
-                    temperature=0.0,
-                    repetition_penalty=1.05,
-                    compression_ratio_threshold=2.4,
-                )
+                effective_raw = raw_lang if slice_lang_arg is None else slice_lang_arg
+                slice_prompt = _build_initial_prompt(slice_lang_arg, effective_raw) if use_hints else None
+                slice_hotwords = _build_hotwords(slice_lang_arg, effective_raw) if use_hints else None
+                use_batched = batched_pipeline is not None and chunk_f32.size >= 16000 * 15
+
+                if use_batched:
+                    segments_iter, info = batched_pipeline.transcribe(
+                        chunk_f32,
+                        language=slice_lang_arg,
+                        beam_size=effective_beam,
+                        initial_prompt=slice_prompt,
+                        hotwords=slice_hotwords,
+                        batch_size=8 if self.device == "cuda" else 4,
+                        chunk_length=30,
+                        vad_filter=True,
+                        vad_parameters={"min_silence_duration_ms": 400},
+                        condition_on_previous_text=False,
+                        temperature=0.0,
+                        repetition_penalty=1.05,
+                        compression_ratio_threshold=2.4,
+                    )
+                else:
+                    # Skip Silero VAD on short live streaming chunks already proven voiced via RMS
+                    effective_vad = False if (not is_final and chunk_f32.size <= 16000 * 10) else vad_filter
+                    segments_iter, info = model.transcribe(
+                        chunk_f32,
+                        language=slice_lang_arg,
+                        beam_size=effective_beam,
+                        initial_prompt=slice_prompt,
+                        hotwords=slice_hotwords,
+                        vad_filter=effective_vad,
+                        condition_on_previous_text=False,
+                        temperature=0.0,
+                        repetition_penalty=1.05,
+                        compression_ratio_threshold=2.4,
+                    )
+
                 slice_detected = getattr(info, "language", None) or (slice_lang_arg or raw_lang or "auto")
                 s_segs: list[dict[str, Any]] = []
                 s_parts: list[str] = []
                 max_comp = 1.0
                 for segment in segments_iter:
-                    seg_text = (segment.text or "").strip()
+                    raw_seg = (segment.text or "").strip()
+                    seg_text = normalize_clinical_speech_terms(raw_seg)
                     if not seg_text or is_whisper_hallucination(seg_text):
                         continue
                     no_speech_prob = float(getattr(segment, "no_speech_prob", 0.0) or 0.0)
@@ -672,38 +865,45 @@ class OpenSourceWhisperService:
                             "language": slice_detected,
                         }
                     )
+                    if report_progress and progress_callback and duration > 0:
+                        progress_callback(min(duration, time_offset + float(segment.end)), duration, seg_text)
                 return s_segs, slice_detected, s_parts, max_comp
 
             def _sync_work() -> tuple[list[dict[str, Any]], str, list[str], list[str]]:
                 # In multi-language "auto" mode, split pause-separated turns so each utterance switches language cleanly
                 is_auto_mix = lang is None and (raw_lang or "").strip().lower() != "hinglish"
                 if is_auto_mix and audio_f32.size >= int(16000 * 1.6):
-                    utterances = split_speech_utterances(audio_f32)
+                    max_utt_chunks = 8 if duration < 45.0 else max(8, min(180, int(duration / 20.0)))
+                    utterances = split_speech_utterances(audio_f32, max_chunks=max_utt_chunks)
                     if len(utterances) >= 2:
                         merged_segs: list[dict[str, Any]] = []
                         merged_parts: list[str] = []
                         detected_langs: list[str] = []
-                        for u_start, _u_end, u_audio in utterances:
+                        for u_start, u_end, u_audio in utterances:
                             if compute_rms(u_audio) < rms_threshold:
                                 continue
-                            u_segs, u_lang, u_parts, _ = _decode_slice(u_audio, None, u_start)
+                            u_segs, u_lang, u_parts, _ = _decode_slice(u_audio, None, u_start, report_progress=False)
                             if u_parts:
                                 merged_segs.extend(u_segs)
                                 merged_parts.extend(u_parts)
                                 if u_lang and u_lang not in {"auto", "hinglish"} and u_lang not in detected_langs:
                                     detected_langs.append(u_lang)
+                            if progress_callback and duration > 0:
+                                progress_callback(min(duration, u_end), duration, " ".join(u_parts))
                         primary = detected_langs[0] if detected_langs else (raw_lang or "auto")
                         return merged_segs, primary, merged_parts, detected_langs
 
-                segs, d_lang, parts, max_comp = _decode_slice(audio_f32, lang, 0.0)
-                joined_text = " ".join(parts).strip()
+                segs, d_lang, parts, max_comp = _decode_slice(audio_f32, lang, 0.0, report_progress=True)
+                joined_text = normalize_clinical_speech_terms(" ".join(parts).strip())
 
-                # Auto-detect fallback if forced single language produced a repetition loop or empty VAD/script mismatch
-                if is_final and lang is not None and (
+                # Auto-detect & hint-free fallback if initial pass produced a repetition loop or empty mismatch
+                if is_final and (
                     has_repetition_loop(joined_text) or max_comp > 2.25 or not parts
                 ):
-                    auto_segs, auto_lang, auto_parts, auto_comp = _decode_slice(audio_f32, None, 0.0)
-                    auto_joined = " ".join(auto_parts).strip()
+                    auto_segs, auto_lang, auto_parts, auto_comp = _decode_slice(
+                        audio_f32, None, 0.0, report_progress=True, use_hints=False
+                    )
+                    auto_joined = normalize_clinical_speech_terms(" ".join(auto_parts).strip())
                     if auto_parts and not has_repetition_loop(auto_joined) and auto_comp <= 2.25:
                         langs = [auto_lang] if auto_lang and auto_lang not in {"auto", "hinglish"} else []
                         return auto_segs, auto_lang, auto_parts, langs
@@ -717,7 +917,7 @@ class OpenSourceWhisperService:
                 round(sum(s["confidence"] for s in seg_list) / len(seg_list), 3) if seg_list else 0.9
             )
             return TranscriptResult(
-                text=" ".join(full_parts).strip(),
+                text=normalize_clinical_speech_terms(" ".join(full_parts).strip()),
                 is_final=is_final,
                 confidence=avg_conf,
                 language=detected_lang,
@@ -777,6 +977,7 @@ class OpenSourceWhisperService:
         audio_data: bytes,
         language: Optional[str] = None,
         beam_size: Optional[int] = None,
+        progress_callback: Optional[Callable[[float, float, str], None]] = None,
     ) -> TranscriptResult:
         """Transcribe uploaded/buffered audio bytes (WAV, WebM, MP3, M4A, OGG, or PCM16)."""
         if not audio_data:
@@ -820,6 +1021,38 @@ class OpenSourceWhisperService:
             language=language,
             beam_size=beam_size,
             is_final=True,
+            progress_callback=progress_callback,
+        )
+
+    async def transcribe_audio_file(
+        self,
+        file_path: str | Path,
+        language: Optional[str] = None,
+        beam_size: Optional[int] = None,
+        progress_callback: Optional[Callable[[float, float, str], None]] = None,
+    ) -> TranscriptResult:
+        """Stream-decode and transcribe a disk audio file (supports 1-hour+ files cleanly)."""
+        loop = asyncio.get_running_loop()
+        audio_f32, duration = await loop.run_in_executor(None, decode_audio_file_to_float32, file_path)
+        if audio_f32.size == 0:
+            return TranscriptResult(
+                text="",
+                is_final=True,
+                confidence=0.0,
+                language=resolve_whisper_language(language or self.language) or (language or self.language),
+                duration_seconds=0.0,
+                engine=f"faster-whisper-{self.model_size}",
+                device=f"{self.device}/{self.compute_type}",
+                latency_ms=0,
+            )
+        if progress_callback and duration > 0:
+            progress_callback(min(duration * 0.05, 5.0), duration, "")
+        return await self.transcribe_pcm_array(
+            audio_f32,
+            language=language,
+            beam_size=beam_size,
+            is_final=True,
+            progress_callback=progress_callback,
         )
 
     async def _transcribe_faster_whisper(
@@ -840,11 +1073,13 @@ class OpenSourceWhisperService:
             loop = asyncio.get_running_loop()
 
             def _sync_work() -> tuple[list[dict[str, Any]], str, list[str], float]:
+                eff_raw = language or self.language
                 segments, info = model.transcribe(
                     tmp_path,
                     language=lang,
                     beam_size=getattr(settings, "WHISPER_BEAM_SIZE", 1),
-                    initial_prompt=_build_initial_prompt(lang, language or self.language),
+                    initial_prompt=_build_initial_prompt(lang, eff_raw),
+                    hotwords=_build_hotwords(lang, eff_raw),
                     vad_filter=getattr(settings, "WHISPER_VAD_FILTER", True),
                     condition_on_previous_text=False,
                     repetition_penalty=1.05,
@@ -854,7 +1089,7 @@ class OpenSourceWhisperService:
                 seg_list = []
                 parts = []
                 for segment in segments:
-                    seg_text = (segment.text or "").strip()
+                    seg_text = normalize_clinical_speech_terms((segment.text or "").strip())
                     if not seg_text or is_whisper_hallucination(seg_text):
                         continue
                     parts.append(seg_text)
@@ -874,7 +1109,7 @@ class OpenSourceWhisperService:
                 round(sum(s["confidence"] for s in seg_list) / len(seg_list), 3) if seg_list else 0.9
             )
             return TranscriptResult(
-                text=" ".join(parts).strip(),
+                text=normalize_clinical_speech_terms(" ".join(parts).strip()),
                 is_final=True,
                 confidence=avg_conf,
                 language=detected_lang,
@@ -1124,29 +1359,67 @@ class UnifiedSpeechToTextService:
             is_final=is_final,
         )
 
+    def resolve_service(self, model_size: Optional[str] = None) -> OpenSourceWhisperService:
+        """Select requested Whisper model tier (tiny/base/small/medium) or configured primary model."""
+        allowed_models = {"tiny", "base", "small", "medium", "large-v3"}
+        clean_size = (model_size or "").strip().lower()
+        if clean_size in allowed_models and clean_size != self.whisper_service.model_size:
+            return OpenSourceWhisperService(self.language, model_size=clean_size)
+        return self.whisper_service
+
     async def transcribe_audio(
         self,
         audio_data: bytes,
         language: Optional[str] = None,
+        model_size: Optional[str] = None,
+        progress_callback: Optional[Callable[[float, float, str], None]] = None,
     ) -> TranscriptResult:
-        """Transcribe audio: try optional Groq Whisper first, else offline faster-whisper."""
-        if self.groq_service and not getattr(settings, "WHISPER_LOCAL_ONLY", False):
+        """Transcribe audio: try optional Groq Whisper first (<=24MB), else offline batched faster-whisper."""
+        if self.groq_service and not getattr(settings, "WHISPER_LOCAL_ONLY", False) and len(audio_data) <= 24 * 1024 * 1024:
             try:
-                return await self.groq_service.transcribe_audio(audio_data, language)
+                res = await self.groq_service.transcribe_audio(audio_data, language)
+                res.text = normalize_clinical_speech_terms(res.text)
+                return res
             except Exception as exc:
                 logger.warning("Cloud Groq Whisper failed, using local Whisper: %s", exc)
 
-        result = await self.whisper_service.transcribe_audio(audio_data, language)
+        target = self.resolve_service(model_size)
+        result = await target.transcribe_audio(audio_data, language, progress_callback=progress_callback)
         if result.text or not audio_data:
             return result
 
-        if self.google_service:
+        if self.google_service and len(audio_data) <= 10 * 1024 * 1024:
             try:
                 return await self.google_service.transcribe_audio(audio_data, language)
             except Exception as exc:
                 logger.warning("Google Speech failed: %s", exc)
 
         return result
+
+    async def transcribe_audio_file(
+        self,
+        file_path: str | Path,
+        language: Optional[str] = None,
+        model_size: Optional[str] = None,
+        progress_callback: Optional[Callable[[float, float, str], None]] = None,
+    ) -> TranscriptResult:
+        """Stream-decode and transcribe a disk audio file cleanly (supports 1-hour+ consultations)."""
+        path = Path(file_path)
+        file_size = path.stat().st_size if path.exists() else 0
+        if self.groq_service and not getattr(settings, "WHISPER_LOCAL_ONLY", False) and 0 < file_size <= 24 * 1024 * 1024:
+            try:
+                res = await self.groq_service.transcribe_audio(path.read_bytes(), language)
+                res.text = normalize_clinical_speech_terms(res.text)
+                return res
+            except Exception as exc:
+                logger.warning("Cloud Groq Whisper failed, using local Whisper: %s", exc)
+
+        target = self.resolve_service(model_size)
+        return await target.transcribe_audio_file(
+            path,
+            language=language,
+            progress_callback=progress_callback,
+        )
 
     async def stream_transcribe(
         self,

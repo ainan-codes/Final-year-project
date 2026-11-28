@@ -61,15 +61,16 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str = "llama3.2:3b"
 
     # Open-Source Whisper Settings
-    WHISPER_MODEL: str = "base"  # tiny, base, small, medium, large, large-v3
-    WHISPER_STREAM_MODEL: str = "tiny"  # fast model for low-latency CPU live streaming
+    WHISPER_MODEL: str = "small"  # tiny, base, small, medium, large, large-v3
+    WHISPER_STREAM_MODEL: str = "tiny"  # ultra-fast model for low-latency CPU live streaming
     WHISPER_DEVICE: str = "auto"  # auto, cuda, cpu
     WHISPER_COMPUTE_TYPE: str = "int8"  # auto, float16, int8, int8_float32
     WHISPER_LANGUAGE: Optional[str] = None  # None for auto-detect or en, hi, ta, etc.
     WHISPER_BEAM_SIZE: int = 1
     WHISPER_VAD_FILTER: bool = True
-    WHISPER_CPU_THREADS: int = 4
+    WHISPER_CPU_THREADS: int = 0  # 0 = auto-detect optimal CPU threads (up to 8)
     WHISPER_LOCAL_ONLY: bool = False
+    MAX_AUDIO_UPLOAD_MB: int = 1024  # Supports 1+ hour consultation audio uploads cleanly
 
     # Storage
     STORAGE_BACKEND: str = "auto"  # auto (MinIO with local fallback), local, minio, s3

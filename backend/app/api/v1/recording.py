@@ -3,8 +3,12 @@
 import asyncio
 import base64
 import json
-from typing import Optional
-from uuid import UUID
+import os
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Optional
+from uuid import UUID, uuid4
 
 from fastapi import (
     APIRouter,
@@ -19,6 +23,7 @@ from fastapi import (
 )
 
 from app.api.deps import CurrentUser, DBSession
+from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.security import verify_token
 from app.schemas.recording import (
@@ -37,6 +42,61 @@ logger = get_logger(__name__)
 
 router = APIRouter(prefix="/recording", tags=["Recording"])
 
+_TRANSCRIPTION_JOBS: dict[str, dict[str, Any]] = {}
+_TRANSCRIPTION_TASKS: set[asyncio.Task[None]] = set()
+_ALLOWED_WHISPER_MODELS = {"tiny", "base", "small", "medium", "large-v3"}
+
+
+def _prune_old_jobs() -> None:
+    """Keep completed/failed async transcription jobs bounded in memory."""
+    now = time.time()
+    stale = [
+        jid
+        for jid, info in _TRANSCRIPTION_JOBS.items()
+        if info.get("status") in {"completed", "failed"} and (now - info.get("updated_ts", now)) > 7200
+    ]
+    for jid in stale:
+        _TRANSCRIPTION_JOBS.pop(jid, None)
+
+
+async def _stream_upload_to_tempfile(file: UploadFile) -> tuple[Path, int]:
+    """Stream uploaded audio cleanly to disk in 1MB chunks (supports 1-hour+ files without OOM)."""
+    max_bytes = max(50, int(getattr(settings, "MAX_AUDIO_UPLOAD_MB", 1024))) * 1024 * 1024
+    suffix = Path(file.filename or "audio.wav").suffix or ".wav"
+    if len(suffix) > 10 or not suffix.startswith("."):
+        suffix = ".wav"
+    fd, tmp_name = tempfile.mkstemp(prefix="medilab_upload_", suffix=suffix)
+    tmp_path = Path(tmp_name)
+    total_bytes = 0
+    try:
+        with os.fdopen(fd, "wb") as out:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"Audio file exceeds maximum allowed size of {settings.MAX_AUDIO_UPLOAD_MB} MB",
+                    )
+                out.write(chunk)
+    except Exception:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
+    return tmp_path, total_bytes
+
+
+def _normalize_model_choice(model_size: Optional[str]) -> Optional[str]:
+    clean = (model_size or "").strip().lower()
+    if clean in _ALLOWED_WHISPER_MODELS:
+        return clean
+    return None
+
 
 @router.get("/engine-status")
 async def get_recording_engine_status():
@@ -54,20 +114,170 @@ async def transcribe_audio_file(
     current_user: CurrentUser,
     file: UploadFile = File(...),
     language: str = Form(default="en"),
+    model_size: Optional[str] = Form(default=None),
 ):
-    """Upload and transcribe an audio file (WAV, WebM, MP3, OGG, M4A) using Whisper."""
-    audio_bytes = await file.read()
-    if not audio_bytes:
+    """Upload and transcribe an audio file (WAV, WebM, MP3, OGG, M4A; supports long recordings via batched Whisper)."""
+    tmp_path, total_bytes = await _stream_upload_to_tempfile(file)
+    try:
+        if total_bytes == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded audio file is empty",
+            )
+
+        stt_service = get_stt_service(language)
+        result = await stt_service.transcribe_audio_file(
+            tmp_path,
+            language=language,
+            model_size=_normalize_model_choice(model_size),
+        )
+        payload = result.to_dict()
+        payload["transcript"] = result.text
+        return payload
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+@router.post("/transcribe-async", status_code=status.HTTP_202_ACCEPTED)
+async def start_async_transcription(
+    current_user: CurrentUser,
+    file: UploadFile = File(...),
+    language: str = Form(default="en"),
+    model_size: Optional[str] = Form(default=None),
+):
+    """Queue a streaming background Whisper transcription job (zero timeout even for 1-hour+ recordings)."""
+    _prune_old_jobs()
+    tmp_path, total_bytes = await _stream_upload_to_tempfile(file)
+    if total_bytes == 0:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Uploaded audio file is empty",
         )
 
-    stt_service = get_stt_service(language)
-    result = await stt_service.transcribe_audio(audio_bytes, language=language)
-    payload = result.to_dict()
-    payload["transcript"] = result.text
-    return payload
+    job_id = str(uuid4())
+    chosen_model = _normalize_model_choice(model_size) or getattr(settings, "WHISPER_MODEL", "small")
+    job_state: dict[str, Any] = {
+        "job_id": job_id,
+        "doctor_id": str(current_user.id),
+        "filename": file.filename or "audio.wav",
+        "file_size_bytes": total_bytes,
+        "language": language,
+        "model_size": chosen_model,
+        "status": "queued",
+        "stage": "Queued for audio decoding",
+        "progress_pct": 2,
+        "processed_seconds": 0.0,
+        "total_seconds": 0.0,
+        "preview_text": "",
+        "result": None,
+        "error": None,
+        "updated_ts": time.time(),
+    }
+    _TRANSCRIPTION_JOBS[job_id] = job_state
+
+    def _on_progress(processed_sec: float, total_sec: float, latest_text: str) -> None:
+        info = _TRANSCRIPTION_JOBS.get(job_id)
+        if not info:
+            return
+        info["status"] = "transcribing"
+        info["processed_seconds"] = round(float(processed_sec), 1)
+        info["total_seconds"] = round(float(total_sec), 1)
+        if total_sec > 0:
+            pct = max(5, min(98, int((processed_sec / total_sec) * 100)))
+            info["progress_pct"] = pct
+            info["stage"] = f"Transcribing with Whisper {chosen_model} ({pct}%)"
+        if latest_text:
+            prev = info.get("preview_text") or ""
+            merged = f"{prev} {latest_text}".strip()
+            info["preview_text"] = merged[-600:]
+        info["updated_ts"] = time.time()
+
+    async def _run_job() -> None:
+        try:
+            job_state["status"] = "decoding"
+            job_state["stage"] = "Decoding audio stream..."
+            job_state["progress_pct"] = 4
+            job_state["updated_ts"] = time.time()
+
+            stt_service = get_stt_service(language)
+            result = await stt_service.transcribe_audio_file(
+                tmp_path,
+                language=language,
+                model_size=chosen_model,
+                progress_callback=_on_progress,
+            )
+            payload = result.to_dict()
+            payload["transcript"] = result.text
+            job_state["status"] = "completed"
+            job_state["stage"] = "Transcription complete"
+            job_state["progress_pct"] = 100
+            job_state["total_seconds"] = float(result.duration_seconds or job_state["total_seconds"] or 0.0)
+            job_state["processed_seconds"] = job_state["total_seconds"]
+            job_state["result"] = payload
+            job_state["updated_ts"] = time.time()
+        except Exception as exc:
+            logger.error("Async audio transcription failed: %s", exc)
+            job_state["status"] = "failed"
+            job_state["stage"] = "Transcription failed"
+            job_state["error"] = str(exc)
+            job_state["updated_ts"] = time.time()
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+
+    task = asyncio.create_task(_run_job())
+    _TRANSCRIPTION_TASKS.add(task)
+    task.add_done_callback(_TRANSCRIPTION_TASKS.discard)
+
+    return {
+        "job_id": job_id,
+        "status": "queued",
+        "model_size": chosen_model,
+        "poll_url": f"/api/v1/recording/transcribe-jobs/{job_id}",
+    }
+
+
+@router.get("/transcribe-jobs/{job_id}")
+async def get_transcription_job_status(
+    job_id: str,
+    current_user: CurrentUser,
+):
+    """Poll live progress and final transcript of an async audio upload job."""
+    job = _TRANSCRIPTION_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Transcription job not found or expired",
+        )
+    if job.get("doctor_id") != str(current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to access this transcription job",
+        )
+    return {
+        "job_id": job["job_id"],
+        "status": job["status"],
+        "stage": job["stage"],
+        "progress_pct": job["progress_pct"],
+        "processed_seconds": job["processed_seconds"],
+        "total_seconds": job["total_seconds"],
+        "model_size": job["model_size"],
+        "preview_text": job["preview_text"],
+        "result": job["result"],
+        "error": job["error"],
+    }
 
 
 @router.post("/start", response_model=RecordingSessionResponse, status_code=status.HTTP_201_CREATED)
