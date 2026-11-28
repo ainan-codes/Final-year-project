@@ -760,10 +760,14 @@ class ReportService:
         css_path = self.styles_dir / "report.css"
         inline_css = css_path.read_text(encoding="utf-8") if css_path.exists() else ""
         qr_b64 = qr_code_base64 or self._generate_qr_code(context.qr_code_url or "")
-        return template.render(
+        rendered = template.render(
             **context.model_dump(),
             qr_code_base64=qr_b64,
             inline_css=inline_css,
+        )
+        return rendered.replace(
+            "<!-- INLINE_REPORT_CSS -->",
+            f"<style>\n{inline_css}\n    </style>",
         )
 
     def _generate_qr_png_bytes(self, data: Optional[str]) -> Optional[bytes]:
@@ -813,7 +817,11 @@ class ReportService:
                 candidates = [
                     (Path("C:/Windows/Fonts/Nirmala.ttf"), Path("C:/Windows/Fonts/NirmalaB.ttf")),
                     (Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/arialbd.ttf")),
+                    (Path("/System/Library/Fonts/Supplemental/Arial.ttf"), Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf")),
+                    (Path("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"), Path("/System/Library/Fonts/Supplemental/Arial Unicode.ttf")),
+                    (Path("/Library/Fonts/Arial Unicode.ttf"), Path("/Library/Fonts/Arial Unicode.ttf")),
                     (Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"), Path("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf")),
+                    (Path("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf"), Path("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf")),
                     (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")),
                 ]
                 for reg_path, bold_path in candidates:
