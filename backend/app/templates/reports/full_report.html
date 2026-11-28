@@ -1,22 +1,22 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Clinical Dossier - {{ patient.name }}</title>
-    <style>
-        {% include 'styles/report.css' %}
-    </style>
+    <!-- INLINE_REPORT_CSS -->
 </head>
+
 <body>
     {% set doc_type_labels = {
-        'full': 'Comprehensive Visit Dossier',
-        'prescription': 'Official Outpatient Prescription',
-        'prescription_only': 'Official Outpatient Prescription',
-        'diet': 'Clinical Nutrition & Diet Guide',
-        'diet_only': 'Clinical Nutrition & Diet Guide',
-        'care': 'Post-Visit Recovery & Care Plan',
-        'care_only': 'Post-Visit Recovery & Care Plan'
+    'full': 'Comprehensive Visit Dossier',
+    'prescription': 'Official Outpatient Prescription',
+    'prescription_only': 'Official Outpatient Prescription',
+    'diet': 'Clinical Nutrition & Diet Guide',
+    'diet_only': 'Clinical Nutrition & Diet Guide',
+    'care': 'Post-Visit Recovery & Care Plan',
+    'care_only': 'Post-Visit Recovery & Care Plan'
     } %}
     <div class="dossier-sheet">
         <!-- Pine & Champagne Brass Crown Ribbon -->
@@ -42,20 +42,27 @@
                     {% if hospital and hospital.logo_url %}
                     <img src="{{ hospital.logo_url }}" alt="Clinic Logo" class="hospital-logo">
                     {% else %}
-                    <svg class="clinic-crest" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <svg class="clinic-crest" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"
+                        aria-hidden="true">
                         <rect x="2" y="2" width="60" height="60" rx="14" fill="#1C4E41" />
-                        <rect x="5" y="5" width="54" height="54" rx="11" stroke="#D7CEB8" stroke-opacity="0.4" stroke-width="1.5" />
-                        <path d="M27 14C27 12.6 28.1 11.5 29.5 11.5H34.5C35.9 11.5 37 12.6 37 14V27H50C51.4 27 52.5 28.1 52.5 29.5V34.5C52.5 35.9 51.4 37 50 37H37V50C37 51.4 35.9 52.5 34.5 52.5H29.5C28.1 52.5 27 51.4 27 50V37H14C12.6 37 11.5 35.9 11.5 34.5V29.5C11.5 28.1 12.6 27 14 27H27V14Z" fill="#F6F5F0" />
-                        <path d="M13 32H22.2L26.1 24L31.4 40L36.5 25.8L40.3 32H51" stroke="#1C4E41" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+                        <rect x="5" y="5" width="54" height="54" rx="11" stroke="#D7CEB8" stroke-opacity="0.4"
+                            stroke-width="1.5" />
+                        <path
+                            d="M27 14C27 12.6 28.1 11.5 29.5 11.5H34.5C35.9 11.5 37 12.6 37 14V27H50C51.4 27 52.5 28.1 52.5 29.5V34.5C52.5 35.9 51.4 37 50 37H37V50C37 51.4 35.9 52.5 34.5 52.5H29.5C28.1 52.5 27 51.4 27 50V37H14C12.6 37 11.5 35.9 11.5 34.5V29.5C11.5 28.1 12.6 27 14 27H27V14Z"
+                            fill="#F6F5F0" />
+                        <path d="M13 32H22.2L26.1 24L31.4 40L36.5 25.8L40.3 32H51" stroke="#1C4E41" stroke-width="3"
+                            stroke-linecap="round" stroke-linejoin="round" />
                         <circle cx="48.5" cy="15.5" r="4" fill="#D97736" stroke="#1C4E41" stroke-width="1.5" />
                     </svg>
                     {% endif %}
                     <div class="hospital-info">
-                        <div class="hospital-name">{{ hospital.name if hospital else 'MediLab Outpatient Clinic' }}</div>
+                        <div class="hospital-name">{{ hospital.name if hospital else 'MediLab Outpatient Clinic' }}
+                        </div>
                         <div class="hospital-address">
                             {% if hospital and hospital.address %}{{ hospital.address }}<br>{% endif %}
                             {% if hospital and hospital.phone %}Tel: {{ hospital.phone }}{% endif %}
-                            {% if hospital and hospital.email %}{% if hospital.phone %} | {% endif %}{{ hospital.email }}{% endif %}
+                            {% if hospital and hospital.email %}{% if hospital.phone %} | {% endif %}{{ hospital.email
+                            }}{% endif %}
                         </div>
                     </div>
                 </div>
@@ -81,7 +88,8 @@
                 </div>
                 <div class="prov-cell">
                     <div class="prov-label">Consultation Date</div>
-                    <div class="prov-value">{{ visit_date }}{% if visit_number %} • <span class="prov-mono">{{ visit_number }}</span>{% endif %}</div>
+                    <div class="prov-value">{{ visit_date }}{% if visit_number %} • <span class="prov-mono">{{
+                            visit_number }}</span>{% endif %}</div>
                 </div>
                 <div class="prov-cell">
                     <div class="prov-label">Authentication</div>
@@ -92,7 +100,8 @@
                 <div class="prov-cell">
                     <div class="prov-label">Allergy Screening</div>
                     <div class="prov-value {% if patient.allergies %}prov-allergy-alert{% else %}prov-safe{% endif %}">
-                        {% if patient.allergies %}{{ patient.allergies | length }} Alert(s) Flagged{% else %}No Known Allergies{% endif %}
+                        {% if patient.allergies %}{{ patient.allergies | length }} Alert(s) Flagged{% else %}No Known
+                        Allergies{% endif %}
                     </div>
                 </div>
             </div>
@@ -116,7 +125,8 @@
                     </div>
                     <div class="patient-field">
                         <div class="label">Age / Gender</div>
-                        <div class="value">{{ patient.age or '-' }} yrs / {{ (patient.gender or '-') | capitalize }}</div>
+                        <div class="value">{{ patient.age or '-' }} yrs / {{ (patient.gender or '-') | capitalize }}
+                        </div>
                     </div>
                     <div class="patient-field">
                         <div class="label">Contact Number</div>
@@ -124,15 +134,18 @@
                     </div>
                     <div class="patient-field">
                         <div class="label">Weight</div>
-                        <div class="value">{% if patient.weight_kg %}{{ patient.weight_kg }} kg{% else %}Not recorded{% endif %}</div>
+                        <div class="value">{% if patient.weight_kg %}{{ patient.weight_kg }} kg{% else %}Not recorded{%
+                            endif %}</div>
                     </div>
                     <div class="patient-field">
                         <div class="label">Height</div>
-                        <div class="value">{% if patient.height_cm %}{{ patient.height_cm }} cm{% else %}Not recorded{% endif %}</div>
+                        <div class="value">{% if patient.height_cm %}{{ patient.height_cm }} cm{% else %}Not recorded{%
+                            endif %}</div>
                     </div>
                     <div class="patient-field">
                         <div class="label">Body Mass Index</div>
-                        <div class="value">{% if patient.bmi %}{{ "%.1f"|format(patient.bmi) }} kg/m²{% else %}Not calculated{% endif %}</div>
+                        <div class="value">{% if patient.bmi %}{{ "%.1f"|format(patient.bmi) }} kg/m²{% else %}Not
+                            calculated{% endif %}</div>
                     </div>
                     <div class="patient-field">
                         <div class="label">Visit Type</div>
@@ -160,7 +173,8 @@
             <!-- Vital Signs Telemetry Cards -->
             {% if vitals %}
             <section class="vitals-section">
-                {% set has_numeric_vitals = vitals.blood_pressure or vitals.pulse or vitals.temperature or vitals.spo2 or vitals.blood_sugar %}
+                {% set has_numeric_vitals = vitals.blood_pressure or vitals.pulse or vitals.temperature or vitals.spo2
+                or vitals.blood_sugar %}
                 {% if has_numeric_vitals %}
                 <div class="vitals-grid">
                     {% if vitals.blood_pressure %}
@@ -236,88 +250,99 @@
             {% if include_prescription and prescription %}
             <section>
                 <h3 class="section-title">
-                    <span class="section-title-left"><span class="rx-symbol">℞</span> Prescribed Medication Schedule</span>
+                    <span class="section-title-left"><span class="rx-symbol">℞</span> Prescribed Medication
+                        Schedule</span>
                     <span class="section-subtitle">M = Morning • A = Afternoon • E = Evening • N = Night</span>
                 </h3>
 
                 {% if prescription.medications %}
                 <div class="rx-table-wrap">
-                <table class="prescription-table">
-                    <thead>
-                        <tr>
-                            <th style="width: 5%;">#</th>
-                            <th style="width: 27%;">Medicine &amp; Salt</th>
-                            <th style="width: 11%;">Dosage</th>
-                            <th style="width: 21%;">Daily Schedule (M-A-E-N)</th>
-                            <th style="width: 12%;">Duration</th>
-                            <th style="width: 24%;">Patient Instructions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for med in prescription.medications %}
-                        {% set tpd = med.times_per_day or 0 %}
-                        {% set freq_l = ((med.frequency or '') ~ ' ' ~ (med.timing or '')) | lower %}
-                        {% set has_m = tpd >= 1 or 'od' in freq_l or 'bd' in freq_l or 'tds' in freq_l or 'qid' in freq_l or 'morning' in freq_l or 'twice' in freq_l or 'once' in freq_l %}
-                        {% set has_a = tpd >= 3 or 'tds' in freq_l or 'qid' in freq_l or 'afternoon' in freq_l or 'three' in freq_l or 'four' in freq_l %}
-                        {% set has_e = tpd >= 4 or 'qid' in freq_l or 'evening' in freq_l or 'four' in freq_l %}
-                        {% set has_n = tpd >= 2 or 'bd' in freq_l or 'tds' in freq_l or 'qid' in freq_l or 'hs' in freq_l or 'night' in freq_l or 'bedtime' in freq_l or 'twice' in freq_l %}
-                        {% if 'night' in freq_l and tpd == 1 %}{% set has_m = false %}{% endif %}
-                        <tr>
-                            <td><span class="med-index-badge">{{ loop.index }}</span></td>
-                            <td>
-                                <span class="medicine-name">{{ med.name }}</span>
-                                {% if med.generic %}<span class="medicine-generic">{{ med.generic }}</span>{% endif %}
-                                {% if med.hindi_name %}<span class="medicine-hindi">{{ med.hindi_name }}</span>{% endif %}
-                                {% if med.type or med.route %}
-                                <div class="medicine-meta-pills">
-                                    {% if med.type %}<span class="med-chip">{{ med.type }}</span>{% endif %}
-                                    {% if med.route %}<span class="med-chip">{{ med.route }}</span>{% endif %}
-                                </div>
-                                {% endif %}
-                            </td>
-                            <td><span class="dosage-pill">{{ med.dosage or '-' }}</span></td>
-                            <td>
-                                <div>
-                                    {{ med.frequency or med.timing or '-' }}
-                                    {% if med.times_per_day %}<small style="color: #5a5d55;">({{ med.times_per_day }}x/day)</small>{% endif %}
-                                </div>
-                                <div class="slot-matrix" title="Morning / Afternoon / Evening / Night">
-                                    <span class="slot-dot {% if has_m %}active{% endif %}">M</span>
-                                    <span class="slot-dot {% if has_a %}active{% endif %}">A</span>
-                                    <span class="slot-dot {% if has_e %}active{% endif %}">E</span>
-                                    <span class="slot-dot {% if has_n %}active{% endif %}">N</span>
-                                </div>
-                                {% if med.relation_to_food %}
-                                <div><span class="food-badge">{{ 'Empty Stomach' if med.relation_to_food == 'empty_stomach' else (med.relation_to_food | replace('_', ' ')) ~ ' food' }}</span></div>
-                                {% elif med.timing and med.timing not in (med.frequency or '') %}
-                                <div><span class="food-badge">{{ med.timing }}</span></div>
-                                {% endif %}
-                            </td>
-                            <td>
-                                <span class="duration-badge">
-                                    {% if med.duration %}{{ med.duration }}{% elif med.duration_days %}{{ med.duration_days }} days{% else %}As advised{% endif %}
-                                </span>
-                            </td>
-                            <td>
-                                {% if med.special_instructions %}
-                                <span class="special-instructions">{{ med.special_instructions }}</span>
-                                {% endif %}
-                                {% set hi_note = med.timing_hindi or med.instructions_hindi %}
-                                {% if hi_note %}
-                                <span class="hindi-instruction">{{ hi_note }}</span>
-                                {% endif %}
-                                {% if not med.special_instructions and not hi_note %}
-                                <span style="color: #6b6e65; font-size: 8.4pt;">Take as scheduled above.</span>
-                                {% endif %}
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
+                    <table class="prescription-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 5%;">#</th>
+                                <th style="width: 27%;">Medicine &amp; Salt</th>
+                                <th style="width: 11%;">Dosage</th>
+                                <th style="width: 21%;">Daily Schedule (M-A-E-N)</th>
+                                <th style="width: 12%;">Duration</th>
+                                <th style="width: 24%;">Patient Instructions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for med in prescription.medications %}
+                            {% set tpd = med.times_per_day or 0 %}
+                            {% set freq_l = ((med.frequency or '') ~ ' ' ~ (med.timing or '')) | lower %}
+                            {% set has_m = tpd >= 1 or 'od' in freq_l or 'bd' in freq_l or 'tds' in freq_l or 'qid' in
+                            freq_l or 'morning' in freq_l or 'twice' in freq_l or 'once' in freq_l %}
+                            {% set has_a = tpd >= 3 or 'tds' in freq_l or 'qid' in freq_l or 'afternoon' in freq_l or
+                            'three' in freq_l or 'four' in freq_l %}
+                            {% set has_e = tpd >= 4 or 'qid' in freq_l or 'evening' in freq_l or 'four' in freq_l %}
+                            {% set has_n = tpd >= 2 or 'bd' in freq_l or 'tds' in freq_l or 'qid' in freq_l or 'hs' in
+                            freq_l or 'night' in freq_l or 'bedtime' in freq_l or 'twice' in freq_l %}
+                            {% if 'night' in freq_l and tpd == 1 %}{% set has_m = false %}{% endif %}
+                            <tr>
+                                <td><span class="med-index-badge">{{ loop.index }}</span></td>
+                                <td>
+                                    <span class="medicine-name">{{ med.name }}</span>
+                                    {% if med.generic %}<span class="medicine-generic">{{ med.generic }}</span>{% endif
+                                    %}
+                                    {% if med.hindi_name %}<span class="medicine-hindi">{{ med.hindi_name }}</span>{%
+                                    endif %}
+                                    {% if med.type or med.route %}
+                                    <div class="medicine-meta-pills">
+                                        {% if med.type %}<span class="med-chip">{{ med.type }}</span>{% endif %}
+                                        {% if med.route %}<span class="med-chip">{{ med.route }}</span>{% endif %}
+                                    </div>
+                                    {% endif %}
+                                </td>
+                                <td><span class="dosage-pill">{{ med.dosage or '-' }}</span></td>
+                                <td>
+                                    <div>
+                                        {{ med.frequency or med.timing or '-' }}
+                                        {% if med.times_per_day %}<small style="color: #5a5d55;">({{ med.times_per_day
+                                            }}x/day)</small>{% endif %}
+                                    </div>
+                                    <div class="slot-matrix" title="Morning / Afternoon / Evening / Night">
+                                        <span class="slot-dot {% if has_m %}active{% endif %}">M</span>
+                                        <span class="slot-dot {% if has_a %}active{% endif %}">A</span>
+                                        <span class="slot-dot {% if has_e %}active{% endif %}">E</span>
+                                        <span class="slot-dot {% if has_n %}active{% endif %}">N</span>
+                                    </div>
+                                    {% if med.relation_to_food %}
+                                    <div><span class="food-badge">{{ 'Empty Stomach' if med.relation_to_food ==
+                                            'empty_stomach' else (med.relation_to_food | replace('_', ' ')) ~ ' food'
+                                            }}</span></div>
+                                    {% elif med.timing and med.timing not in (med.frequency or '') %}
+                                    <div><span class="food-badge">{{ med.timing }}</span></div>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <span class="duration-badge">
+                                        {% if med.duration %}{{ med.duration }}{% elif med.duration_days %}{{
+                                        med.duration_days }} days{% else %}As advised{% endif %}
+                                    </span>
+                                </td>
+                                <td>
+                                    {% if med.special_instructions %}
+                                    <span class="special-instructions">{{ med.special_instructions }}</span>
+                                    {% endif %}
+                                    {% set hi_note = med.timing_hindi or med.instructions_hindi %}
+                                    {% if hi_note %}
+                                    <span class="hindi-instruction">{{ hi_note }}</span>
+                                    {% endif %}
+                                    {% if not med.special_instructions and not hi_note %}
+                                    <span style="color: #6b6e65; font-size: 8.4pt;">Take as scheduled above.</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
                 </div>
                 {% else %}
                 <div class="clinical-notes-box" style="border-left-color: #1c4e41;">
-                    No pharmacological medications were prescribed during this consultation. Follow the conservative care and recovery advice below.
+                    No pharmacological medications were prescribed during this consultation. Follow the conservative
+                    care and recovery advice below.
                 </div>
                 {% endif %}
 
@@ -366,7 +391,8 @@
                     {% if diet_plan.breakfast %}
                     <div class="meal-card">
                         <h4>Breakfast</h4>
-                        {% if diet_plan.breakfast.timing %}<div class="timing">{{ diet_plan.breakfast.timing }}</div>{% endif %}
+                        {% if diet_plan.breakfast.timing %}<div class="timing">{{ diet_plan.breakfast.timing }}</div>{%
+                        endif %}
                         <ul>
                             {% for item in diet_plan.breakfast['items'] %}
                             <li>{{ item }}</li>
@@ -396,7 +422,8 @@
                     {% if diet_plan.dinner %}
                     <div class="meal-card">
                         <h4>Dinner</h4>
-                        {% if diet_plan.dinner.timing %}<div class="timing">{{ diet_plan.dinner.timing }}</div>{% endif %}
+                        {% if diet_plan.dinner.timing %}<div class="timing">{{ diet_plan.dinner.timing }}</div>{% endif
+                        %}
                         <ul>
                             {% for item in diet_plan.dinner['items'] %}
                             <li>{{ item }}</li>
@@ -471,7 +498,8 @@
                         <li><strong>Duration:</strong> {{ care_instructions.exercise_plan.duration }}</li>
                         {% endif %}
                         {% if care_instructions.exercise_plan.precautions %}
-                        <li style="color: #b54708;"><strong>Precautions:</strong> {{ care_instructions.exercise_plan.precautions | join(', ') }}</li>
+                        <li style="color: #b54708;"><strong>Precautions:</strong> {{
+                            care_instructions.exercise_plan.precautions | join(', ') }}</li>
                         {% endif %}
                     </ul>
                 </div>
@@ -520,7 +548,8 @@
                     <div class="label">Continuity of Care</div>
                     <div class="value">Carry this Dossier at Your Next Review</div>
                     <div class="follow-up-sub">
-                        Scan the QR code to authenticate this record online or bring <span class="prov-mono">{{ report_number }}</span> to the pharmacy &amp; reception desk.
+                        Scan the QR code to authenticate this record online or bring <span class="prov-mono">{{
+                            report_number }}</span> to the pharmacy &amp; reception desk.
                     </div>
                     {% endif %}
                 </div>
@@ -536,7 +565,8 @@
                     {% if report_status == "signed" %}
                     <div class="seal-row">
                         <div class="signed-seal">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                                 <path d="m9 12 2 2 4-4" />
                             </svg>
@@ -557,8 +587,10 @@
 
         <div class="report-meta-footer">
             <span>DOSSIER {{ report_number }} • {{ visit_date }}</span>
-            <span>{% if checksum %}SHA-256 {{ checksum[:12] }}... • {% endif %}{% if qr_code_url %}Verify: {{ qr_code_url }}{% else %}MediLab Clinical Record{% endif %}</span>
+            <span>{% if checksum %}SHA-256 {{ checksum[:12] }}... • {% endif %}{% if qr_code_url %}Verify: {{
+                qr_code_url }}{% else %}MediLab Clinical Record{% endif %}</span>
         </div>
     </div>
 </body>
+
 </html>
