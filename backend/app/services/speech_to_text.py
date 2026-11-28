@@ -645,14 +645,16 @@ class OpenSourceWhisperService:
 
     def __init__(self, language: str = "en", model_size: Optional[str] = None):
         self.language = WHISPER_LANGUAGE_MAPPING.get(language, language or "en")
-        requested_model = model_size or getattr(settings, "WHISPER_MODEL", "small")
+        self.device, self.compute_type = detect_device_and_compute_type()
+        self.cpu_threads = _resolve_cpu_threads()
+        requested_model = model_size or getattr(settings, "WHISPER_MODEL", "base")
+        if model_size is None and requested_model == "base" and self.device == "cuda":
+            requested_model = "small"
         cached = _list_cached_whisper_models()
         # In offline setups, prefer cached model automatically if requested model is missing locally
         if requested_model not in cached and cached and getattr(settings, "WHISPER_LOCAL_ONLY", False):
-            requested_model = "small" if "small" in cached else ("base" if "base" in cached else cached[0])
+            requested_model = "base" if "base" in cached else ("small" if "small" in cached else cached[0])
         self.model_size = requested_model
-        self.device, self.compute_type = detect_device_and_compute_type()
-        self.cpu_threads = _resolve_cpu_threads()
 
     def is_model_loaded(self) -> bool:
         cache_key = f"{self.model_size}_{self.device}_{self.compute_type}"
@@ -793,7 +795,7 @@ class OpenSourceWhisperService:
                 else (1 if not is_final else getattr(settings, "WHISPER_BEAM_SIZE", 1))
             )
             vad_filter = getattr(settings, "WHISPER_VAD_FILTER", True)
-            batched_pipeline = self._get_batched_pipeline() if audio_f32.size >= 16000 * 15 else None
+            batched_pipeline = self._get_batched_pipeline() if audio_f32.size >= 16000 * 25 else None
 
             def _decode_slice(
                 chunk_f32: np.ndarray,
@@ -801,17 +803,24 @@ class OpenSourceWhisperService:
                 time_offset: float,
                 report_progress: bool = False,
                 use_hints: bool = True,
+                override_beam: Optional[int] = None,
+                override_temp: Any = 0.0,
             ) -> tuple[list[dict[str, Any]], str, list[str], float]:
                 effective_raw = raw_lang if slice_lang_arg is None else slice_lang_arg
                 slice_prompt = _build_initial_prompt(slice_lang_arg, effective_raw) if use_hints else None
                 slice_hotwords = _build_hotwords(slice_lang_arg, effective_raw) if use_hints else None
-                use_batched = batched_pipeline is not None and chunk_f32.size >= 16000 * 15
+                slice_beam = override_beam if override_beam is not None else effective_beam
+                use_batched = (
+                    batched_pipeline is not None
+                    and chunk_f32.size >= 16000 * 25
+                    and not isinstance(override_temp, (tuple, list))
+                )
 
                 if use_batched:
                     segments_iter, info = batched_pipeline.transcribe(
                         chunk_f32,
                         language=slice_lang_arg,
-                        beam_size=effective_beam,
+                        beam_size=slice_beam,
                         initial_prompt=slice_prompt,
                         hotwords=slice_hotwords,
                         batch_size=8 if self.device == "cuda" else 4,
@@ -819,7 +828,7 @@ class OpenSourceWhisperService:
                         vad_filter=True,
                         vad_parameters={"min_silence_duration_ms": 400},
                         condition_on_previous_text=False,
-                        temperature=0.0,
+                        temperature=override_temp,
                         repetition_penalty=1.05,
                         compression_ratio_threshold=2.4,
                     )
@@ -829,12 +838,12 @@ class OpenSourceWhisperService:
                     segments_iter, info = model.transcribe(
                         chunk_f32,
                         language=slice_lang_arg,
-                        beam_size=effective_beam,
+                        beam_size=slice_beam,
                         initial_prompt=slice_prompt,
                         hotwords=slice_hotwords,
                         vad_filter=effective_vad,
                         condition_on_previous_text=False,
-                        temperature=0.0,
+                        temperature=override_temp,
                         repetition_penalty=1.05,
                         compression_ratio_threshold=2.4,
                     )
@@ -896,17 +905,29 @@ class OpenSourceWhisperService:
                 segs, d_lang, parts, max_comp = _decode_slice(audio_f32, lang, 0.0, report_progress=True)
                 joined_text = normalize_clinical_speech_terms(" ".join(parts).strip())
 
+                # Suppress degenerate Whisper loops during live WebSocket chunks immediately (never pollute transcript)
+                if not is_final and (has_repetition_loop(joined_text) or max_comp > 2.25):
+                    return [], d_lang, [], []
+
                 # Auto-detect & hint-free fallback if initial pass produced a repetition loop or empty mismatch
                 if is_final and (
                     has_repetition_loop(joined_text) or max_comp > 2.25 or not parts
                 ):
                     auto_segs, auto_lang, auto_parts, auto_comp = _decode_slice(
-                        audio_f32, None, 0.0, report_progress=True, use_hints=False
+                        audio_f32,
+                        None,
+                        0.0,
+                        report_progress=True,
+                        use_hints=False,
+                        override_beam=max(2, effective_beam),
+                        override_temp=(0.0, 0.2, 0.4),
                     )
                     auto_joined = normalize_clinical_speech_terms(" ".join(auto_parts).strip())
                     if auto_parts and not has_repetition_loop(auto_joined) and auto_comp <= 2.25:
                         langs = [auto_lang] if auto_lang and auto_lang not in {"auto", "hinglish"} else []
                         return auto_segs, auto_lang, auto_parts, langs
+                    if has_repetition_loop(joined_text):
+                        return [], d_lang, [], []
 
                 langs = [d_lang] if d_lang and d_lang not in {"auto", "hinglish"} else []
                 return segs, d_lang, parts, langs

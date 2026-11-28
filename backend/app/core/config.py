@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str = "llama3.2:3b"
 
     # Open-Source Whisper Settings
-    WHISPER_MODEL: str = "small"  # tiny, base, small, medium, large, large-v3
+    WHISPER_MODEL: str = "base"  # tiny, base, small, medium, large, large-v3 (auto-upgrades to small on CUDA GPU)
     WHISPER_STREAM_MODEL: str = "tiny"  # ultra-fast model for low-latency CPU live streaming
     WHISPER_DEVICE: str = "auto"  # auto, cuda, cpu
     WHISPER_COMPUTE_TYPE: str = "int8"  # auto, float16, int8, int8_float32
