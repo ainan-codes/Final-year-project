@@ -1,0 +1,120 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", SFMono-Regular, Consolas, monospace;
+    /* Daylight Clinic Paper (#F6F5F0) - restful warm alabaster canvas */
+    --background: 48 20% 95%;
+    /* Deep Warm Ink (#181A17) - crisp, low-glare clinical typography */
+    --foreground: 100 6% 10%;
+    /* Crisp Paper Chart Surface (#FFFFFF) */
+    --card: 0 0% 100%;
+    --card-foreground: 100 6% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 100 6% 10%;
+    /* Clinical Pine (#1C4E41) - grounded hospital & prescription heritage green */
+    --primary: 164 47% 21%;
+    --primary-foreground: 48 33% 97%;
+    /* Warm Linen Stone (#EAE6DC) */
+    --secondary: 43 20% 89%;
+    --secondary-foreground: 100 6% 10%;
+    /* Soft Paper Muted (#EDEBE4) */
+    --muted: 46 16% 91%;
+    --muted-foreground: 82 5% 35%;
+    /* Soft Sage Wash (#E5EEEB) */
+    --accent: 160 22% 92%;
+    --accent-foreground: 164 49% 15%;
+    /* Clinical Crimson (#B42318) - high-visibility alerts */
+    --destructive: 4 76% 40%;
+    --destructive-foreground: 0 0% 100%;
+    /* Crisp Hairline Rule (#E0DDD4) */
+    --border: 45 14% 85%;
+    --input: 45 14% 85%;
+    --ring: 164 47% 21%;
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    /* On-Call Charcoal (#111311) */
+    --background: 120 6% 7%;
+    --foreground: 48 20% 94%;
+    --card: 120 6% 10%;
+    --card-foreground: 48 20% 94%;
+    --popover: 120 6% 10%;
+    --popover-foreground: 48 20% 94%;
+    /* Muted Sage Pine (#6EB69E) - high-legibility dark mode accent */
+    --primary: 160 33% 57%;
+    --primary-foreground: 158 33% 8%;
+    --secondary: 105 6% 14%;
+    --secondary-foreground: 48 20% 94%;
+    --muted: 105 6% 13%;
+    --muted-foreground: 80 5% 64%;
+    --accent: 160 21% 14%;
+    --accent-foreground: 160 35% 74%;
+    --destructive: 3 67% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 108 6% 18%;
+    --input: 108 6% 18%;
+    --ring: 160 33% 57%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased selection:bg-primary/15 selection:text-foreground;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chart-surface {
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--border));
+    box-shadow: 0 1px 2px rgba(24, 26, 23, 0.04);
+  }
+
+  .dark .chart-surface {
+    background: hsl(var(--card));
+    border: 1px solid hsl(var(--border));
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+}
+
+/* Respect user motion preferences across all animations */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean, restrained scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(90, 93, 85, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(90, 93, 85, 0.48);
+}
