@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clinical Dossier - {{ patient.name }}</title>
+    <style>
+        {% include 'styles/report.css' %}
+    </style>
+</head>
+<body>
+    {% set doc_type_labels = {
+        'full': 'Comprehensive Visit Dossier',
+        'prescription': 'Official Outpatient Prescription',
+        'prescription_only': 'Official Outpatient Prescription',
+        'diet': 'Clinical Nutrition & Diet Guide',
+        'diet_only': 'Clinical Nutrition & Diet Guide',
+        'care': 'Post-Visit Recovery & Care Plan',
+        'care_only': 'Post-Visit Recovery & Care Plan'
+    } %}
+    <div class="dossier-sheet">
+        <!-- Pine & Champagne Brass Crown Ribbon -->
+        <div class="dossier-crown">
+            <div class="crown-left">
+                <span class="crown-kicker">MediLab Clinical Record</span>
+                <span class="crown-doc-pill">{{ doc_type_labels.get(report_type, 'Clinical Visit Dossier') }}</span>
+            </div>
+            <div class="crown-right">
+                <span class="crown-ref">{{ report_number }}</span>
+                {% if report_status == "signed" %}
+                <span class="crown-status-signed">Digitally Signed</span>
+                {% else %}
+                <span class="crown-status-issued">Verified Clinic Record</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="dossier-body">
+            <!-- Executive Letterhead Masthead -->
+            <header class="report-header">
+                <div class="hospital-brand">
+                    {% if hospital and hospital.logo_url %}
+                    <img src="{{ hospital.logo_url }}" alt="Clinic Logo" class="hospital-logo">
+                    {% else %}
+                    <svg class="clinic-crest" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <rect x="2" y="2" width="60" height="60" rx="14" fill="#1C4E41" />
+                        <rect x="5" y="5" width="54" height="54" rx="11" stroke="#D7CEB8" stroke-opacity="0.4" stroke-width="1.5" />
+                        <path d="M27 14C27 12.6 28.1 11.5 29.5 11.5H34.5C35.9 11.5 37 12.6 37 14V27H50C51.4 27 52.5 28.1 52.5 29.5V34.5C52.5 35.9 51.4 37 50 37H37V50C37 51.4 35.9 52.5 34.5 52.5H29.5C28.1 52.5 27 51.4 27 50V37H14C12.6 37 11.5 35.9 11.5 34.5V29.5C11.5 28.1 12.6 27 14 27H27V14Z" fill="#F6F5F0" />
+                        <path d="M13 32H22.2L26.1 24L31.4 40L36.5 25.8L40.3 32H51" stroke="#1C4E41" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+                        <circle cx="48.5" cy="15.5" r="4" fill="#D97736" stroke="#1C4E41" stroke-width="1.5" />
+                    </svg>
+                    {% endif %}
+                    <div class="hospital-info">
+                        <div class="hospital-name">{{ hospital.name if hospital else 'MediLab Outpatient Clinic' }}</div>
+                        <div class="hospital-address">
+                            {% if hospital and hospital.address %}{{ hospital.address }}<br>{% endif %}
+                            {% if hospital and hospital.phone %}Tel: {{ hospital.phone }}{% endif %}
+                            {% if hospital and hospital.email %}{% if hospital.phone %} | {% endif %}{{ hospital.email }}{% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="doctor-info">
+                    <div class="doctor-role-label">Attending Physician</div>
+                    <div class="doctor-name">{{ doctor.name }}</div>
+                    <div class="doctor-details">
+                        {% if doctor.qualification %}{{ doctor.qualification }}<br>{% endif %}
+                        {% if doctor.department %}{{ doctor.department }}{% endif %}
+                    </div>
+                    {% if doctor.registration_no %}
+                    <span class="doctor-reg-pill">Reg. {{ doctor.registration_no }}</span>
+                    {% endif %}
+                </div>
+            </header>
+
+            <!-- Document Telemetry & Provenance Strip -->
+            <div class="provenance-strip">
+                <div class="prov-cell">
+                    <div class="prov-label">Report Reference</div>
+                    <div class="prov-value prov-mono">{{ report_number }}</div>
+                </div>
+                <div class="prov-cell">
+                    <div class="prov-label">Consultation Date</div>
+                    <div class="prov-value">{{ visit_date }}{% if visit_number %} • <span class="prov-mono">{{ visit_number }}</span>{% endif %}</div>
+                </div>
+                <div class="prov-cell">
+                    <div class="prov-label">Authentication</div>
+                    <div class="prov-value prov-safe">
+                        {{ "Signed & Locked" if report_status == "signed" else "Active Clinical Chart" }}
+                    </div>
+                </div>
+                <div class="prov-cell">
+                    <div class="prov-label">Allergy Screening</div>
+                    <div class="prov-value {% if patient.allergies %}prov-allergy-alert{% else %}prov-safe{% endif %}">
+                        {% if patient.allergies %}{{ patient.allergies | length }} Alert(s) Flagged{% else %}No Known Allergies{% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Patient Health Passport -->
+            <section class="patient-section">
+                <div class="patient-header-row">
+                    <h2>Patient Health Passport</h2>
+                    {% if patient.blood_group %}
+                    <span class="blood-badge">Blood Group: {{ patient.blood_group }}</span>
+                    {% endif %}
+                </div>
+                <div class="patient-grid">
+                    <div class="patient-field">
+                        <div class="label">Full Name</div>
+                        <div class="value">{{ patient.name }}</div>
+                    </div>
+                    <div class="patient-field">
+                        <div class="label">Patient ID (MRN)</div>
+                        <div class="value prov-mono">{{ patient.id }}</div>
+                    </div>
+                    <div class="patient-field">
+                        <div class="label">Age / Gender</div>
+                        <div class="value">{{ patient.age or '-' }} yrs / {{ (patient.gender or '-') | capitalize }}</div>
+                    </div>
+                    <div class="patient-field">
+                        <div class="label">Contact Number</div>
+                        <div class="value prov-mono">{{ patient.phone or '-' }}</div>
+                    </div>
+                    <div class="patient-field">
+                        <div class="label">Weight</div>
+                        <div class="value">{% if patient.weight_kg %}{{ patient.weight_kg }} kg{% else %}Not recorded{% endif %}</div>
+                    </div>
+                    <div class="patient-field">
+                        <div class="label">Height</div>
+                        <div class="value">{% if patient.height_cm %}{{ patient.height_cm }} cm{% else %}Not recorded{% endif %}</div>
+                    </div>
+                    <div class="patient-field">
+                        <div class="label">Body Mass Index</div>
+                        <div class="value">{% if patient.bmi %}{{ "%.1f"|format(patient.bmi) }} kg/m²{% else %}Not calculated{% endif %}</div>
+                    </div>
+                    <div class="patient-field">
+                        <div class="label">Visit Type</div>
+                        <div class="value">Outpatient Consultation</div>
+                    </div>
+                </div>
+
+                {% if patient.allergies %}
+                <div class="allergy-banner">
+                    <span class="allergy-tag-label">Drug / Food Allergy</span>
+                    <span class="allergy-item">{{ patient.allergies | join(' • ') }}</span>
+                </div>
+                {% endif %}
+
+                {% if patient.chronic_conditions %}
+                <div class="condition-strip">
+                    <span><strong>Medical History:</strong></span>
+                    {% for cond in patient.chronic_conditions %}
+                    <span class="condition-chip">{{ cond }}</span>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </section>
+
+            <!-- Vital Signs Telemetry Cards -->
+            {% if vitals %}
+            <section class="vitals-section">
+                {% set has_numeric_vitals = vitals.blood_pressure or vitals.pulse or vitals.temperature or vitals.spo2 or vitals.blood_sugar %}
+                {% if has_numeric_vitals %}
+                <div class="vitals-grid">
+                    {% if vitals.blood_pressure %}
+                    <div class="vital-card">
+                        <div class="vital-label">Blood Pressure</div>
+                        <div class="vital-value">{{ vitals.blood_pressure }}<span class="vital-unit">mmHg</span></div>
+                    </div>
+                    {% endif %}
+                    {% if vitals.pulse %}
+                    <div class="vital-card">
+                        <div class="vital-label">Pulse Rate</div>
+                        <div class="vital-value">{{ vitals.pulse }}<span class="vital-unit">bpm</span></div>
+                    </div>
+                    {% endif %}
+                    {% if vitals.temperature %}
+                    <div class="vital-card">
+                        <div class="vital-label">Temperature</div>
+                        <div class="vital-value">{{ vitals.temperature }}<span class="vital-unit">°F</span></div>
+                    </div>
+                    {% endif %}
+                    {% if vitals.spo2 %}
+                    <div class="vital-card">
+                        <div class="vital-label">Oxygen (SpO₂)</div>
+                        <div class="vital-value">{{ vitals.spo2 }}<span class="vital-unit">%</span></div>
+                    </div>
+                    {% endif %}
+                    {% if vitals.blood_sugar %}
+                    <div class="vital-card">
+                        <div class="vital-label">Blood Glucose</div>
+                        <div class="vital-value">{{ vitals.blood_sugar }}<span class="vital-unit">mg/dL</span></div>
+                    </div>
+                    {% endif %}
+                </div>
+                {% elif vitals.summary %}
+                <div class="vitals-bar">
+                    <strong>Recorded Vitals:</strong> {{ vitals.summary }}
+                </div>
+                {% endif %}
+            </section>
+            {% endif %}
+
+            <!-- Clinical Assessment & Diagnosis -->
+            {% if chief_complaint or diagnosis or clinical_notes %}
+            <section>
+                <div class="assessment-grid">
+                    <div class="assessment-card">
+                        <div class="assessment-card-title">
+                            <span>Presenting Chief Complaint</span>
+                        </div>
+                        <div class="assessment-card-body">
+                            {{ chief_complaint or 'General outpatient clinical evaluation' }}
+                        </div>
+                    </div>
+                    <div class="assessment-card diagnosis-card">
+                        <div class="assessment-card-title">
+                            <span>Clinical Impression / Diagnosis</span>
+                            {% if icd_code %}<span class="icd-pill">{{ icd_code }}</span>{% endif %}
+                        </div>
+                        <div class="assessment-card-body">
+                            {{ diagnosis or 'Clinical evaluation documented; refer prescribed plan below.' }}
+                        </div>
+                    </div>
+                </div>
+                {% if clinical_notes %}
+                <div class="clinical-notes-box">
+                    <strong>Clinician Notes:</strong> {{ clinical_notes }}
+                </div>
+                {% endif %}
+            </section>
+            {% endif %}
+
+            <!-- Visual Rx Medication Schedule -->
+            {% if include_prescription and prescription %}
+            <section>
+                <h3 class="section-title">
+                    <span class="section-title-left"><span class="rx-symbol">℞</span> Prescribed Medication Schedule</span>
+                    <span class="section-subtitle">M = Morning • A = Afternoon • E = Evening • N = Night</span>
+                </h3>
+
+                {% if prescription.medications %}
+                <div class="rx-table-wrap">
+                <table class="prescription-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 5%;">#</th>
+                            <th style="width: 27%;">Medicine &amp; Salt</th>
+                            <th style="width: 11%;">Dosage</th>
+                            <th style="width: 21%;">Daily Schedule (M-A-E-N)</th>
+                            <th style="width: 12%;">Duration</th>
+                            <th style="width: 24%;">Patient Instructions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for med in prescription.medications %}
+                        {% set tpd = med.times_per_day or 0 %}
+                        {% set freq_l = ((med.frequency or '') ~ ' ' ~ (med.timing or '')) | lower %}
+                        {% set has_m = tpd >= 1 or 'od' in freq_l or 'bd' in freq_l or 'tds' in freq_l or 'qid' in freq_l or 'morning' in freq_l or 'twice' in freq_l or 'once' in freq_l %}
+                        {% set has_a = tpd >= 3 or 'tds' in freq_l or 'qid' in freq_l or 'afternoon' in freq_l or 'three' in freq_l or 'four' in freq_l %}
+                        {% set has_e = tpd >= 4 or 'qid' in freq_l or 'evening' in freq_l or 'four' in freq_l %}
+                        {% set has_n = tpd >= 2 or 'bd' in freq_l or 'tds' in freq_l or 'qid' in freq_l or 'hs' in freq_l or 'night' in freq_l or 'bedtime' in freq_l or 'twice' in freq_l %}
+                        {% if 'night' in freq_l and tpd == 1 %}{% set has_m = false %}{% endif %}
+                        <tr>
+                            <td><span class="med-index-badge">{{ loop.index }}</span></td>
+                            <td>
+                                <span class="medicine-name">{{ med.name }}</span>
+                                {% if med.generic %}<span class="medicine-generic">{{ med.generic }}</span>{% endif %}
+                                {% if med.hindi_name %}<span class="medicine-hindi">{{ med.hindi_name }}</span>{% endif %}
+                                {% if med.type or med.route %}
+                                <div class="medicine-meta-pills">
+                                    {% if med.type %}<span class="med-chip">{{ med.type }}</span>{% endif %}
+                                    {% if med.route %}<span class="med-chip">{{ med.route }}</span>{% endif %}
+                                </div>
+                                {% endif %}
+                            </td>
+                            <td><span class="dosage-pill">{{ med.dosage or '-' }}</span></td>
+                            <td>
+                                <div>
+                                    {{ med.frequency or med.timing or '-' }}
+                                    {% if med.times_per_day %}<small style="color: #5a5d55;">({{ med.times_per_day }}x/day)</small>{% endif %}
+                                </div>
+                                <div class="slot-matrix" title="Morning / Afternoon / Evening / Night">
+                                    <span class="slot-dot {% if has_m %}active{% endif %}">M</span>
+                                    <span class="slot-dot {% if has_a %}active{% endif %}">A</span>
+                                    <span class="slot-dot {% if has_e %}active{% endif %}">E</span>
+                                    <span class="slot-dot {% if has_n %}active{% endif %}">N</span>
+                                </div>
+                                {% if med.relation_to_food %}
+                                <div><span class="food-badge">{{ 'Empty Stomach' if med.relation_to_food == 'empty_stomach' else (med.relation_to_food | replace('_', ' ')) ~ ' food' }}</span></div>
+                                {% elif med.timing and med.timing not in (med.frequency or '') %}
+                                <div><span class="food-badge">{{ med.timing }}</span></div>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span class="duration-badge">
+                                    {% if med.duration %}{{ med.duration }}{% elif med.duration_days %}{{ med.duration_days }} days{% else %}As advised{% endif %}
+                                </span>
+                            </td>
+                            <td>
+                                {% if med.special_instructions %}
+                                <span class="special-instructions">{{ med.special_instructions }}</span>
+                                {% endif %}
+                                {% set hi_note = med.timing_hindi or med.instructions_hindi %}
+                                {% if hi_note %}
+                                <span class="hindi-instruction">{{ hi_note }}</span>
+                                {% endif %}
+                                {% if not med.special_instructions and not hi_note %}
+                                <span style="color: #6b6e65; font-size: 8.4pt;">Take as scheduled above.</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                </div>
+                {% else %}
+                <div class="clinical-notes-box" style="border-left-color: #1c4e41;">
+                    No pharmacological medications were prescribed during this consultation. Follow the conservative care and recovery advice below.
+                </div>
+                {% endif %}
+
+                {% if prescription.injections %}
+                <div class="injections-section">
+                    <h4>Injections &amp; Procedural Doses</h4>
+                    <ul class="investigations-list">
+                        {% for inj in prescription.injections %}
+                        <li>
+                            <strong>{{ inj.name }}</strong>
+                            {% if inj.dosage %} — {{ inj.dosage }}{% endif %}
+                            {% if inj.frequency %}, {{ inj.frequency }}{% endif %}
+                            {% if inj.route %} ({{ inj.route }}){% endif %}
+                            {% if inj.duration %} for {{ inj.duration }}{% endif %}
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+
+                {% if prescription.investigations %}
+                <div class="investigations-panel">
+                    <div class="sub-heading">Ordered Investigations &amp; Lab Checklist</div>
+                    <div class="investigations-grid">
+                        {% for test in prescription.investigations %}
+                        <div class="lab-check-item">
+                            <span class="lab-checkbox" aria-hidden="true"></span>
+                            <span>{{ test }}</span>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            </section>
+            {% endif %}
+
+            <!-- Nutrition & Diet Plan -->
+            {% if include_diet and diet_plan %}
+            <section>
+                <h3 class="section-title">
+                    <span class="section-title-left">Clinical Nutrition &amp; Hydration Plan</span>
+                </h3>
+
+                {% if diet_plan.breakfast or diet_plan.lunch or diet_plan.dinner %}
+                <div class="diet-grid">
+                    {% if diet_plan.breakfast %}
+                    <div class="meal-card">
+                        <h4>Breakfast</h4>
+                        {% if diet_plan.breakfast.timing %}<div class="timing">{{ diet_plan.breakfast.timing }}</div>{% endif %}
+                        <ul>
+                            {% for item in diet_plan.breakfast['items'] %}
+                            <li>{{ item }}</li>
+                            {% endfor %}
+                        </ul>
+                        {% if diet_plan.breakfast.portion_guidance %}
+                        <small style="color: #5a5d55;">{{ diet_plan.breakfast.portion_guidance }}</small>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    {% if diet_plan.lunch %}
+                    <div class="meal-card">
+                        <h4>Lunch</h4>
+                        {% if diet_plan.lunch.timing %}<div class="timing">{{ diet_plan.lunch.timing }}</div>{% endif %}
+                        <ul>
+                            {% for item in diet_plan.lunch['items'] %}
+                            <li>{{ item }}</li>
+                            {% endfor %}
+                        </ul>
+                        {% if diet_plan.lunch.portion_guidance %}
+                        <small style="color: #5a5d55;">{{ diet_plan.lunch.portion_guidance }}</small>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    {% if diet_plan.dinner %}
+                    <div class="meal-card">
+                        <h4>Dinner</h4>
+                        {% if diet_plan.dinner.timing %}<div class="timing">{{ diet_plan.dinner.timing }}</div>{% endif %}
+                        <ul>
+                            {% for item in diet_plan.dinner['items'] %}
+                            <li>{{ item }}</li>
+                            {% endfor %}
+                        </ul>
+                        {% if diet_plan.dinner.portion_guidance %}
+                        <small style="color: #5a5d55;">{{ diet_plan.dinner.portion_guidance }}</small>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
+
+                {% if diet_plan.snacks %}
+                <div class="meal-card" style="margin-top: 8px;">
+                    <h4>Snacks &amp; Light Intake</h4>
+                    {% if diet_plan.snacks.timing %}<div class="timing">{{ diet_plan.snacks.timing }}</div>{% endif %}
+                    <ul style="display: flex; flex-wrap: wrap; gap: 10px;">
+                        {% for item in diet_plan.snacks['items'] %}
+                        <li style="padding-left: 12px;">{{ item }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+
+                {% if diet_plan.foods_to_avoid %}
+                <div class="diet-restrictions">
+                    <h4>Avoid During Recovery</h4>
+                    <ul>
+                        {% for food in diet_plan.foods_to_avoid %}
+                        <li>{{ food }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+
+                {% if diet_plan.hydration_advice %}
+                <div class="hydration-advice">
+                    <strong>Hydration &amp; Dietary Guidance:</strong> {{ diet_plan.hydration_advice }}
+                </div>
+                {% endif %}
+            </section>
+            {% endif %}
+
+            <!-- Recovery & Urgent Red-Flag Care -->
+            {% if include_care and care_instructions %}
+            <section>
+                <h3 class="section-title">
+                    <span class="section-title-left">Home Care &amp; Safety Guidance</span>
+                </h3>
+
+                {% if care_instructions.lifestyle_recommendations %}
+                <div class="care-section">
+                    <ul class="care-list">
+                        {% for rec in care_instructions.lifestyle_recommendations %}
+                        <li>{{ rec }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+
+                {% if care_instructions.exercise_plan %}
+                <div class="care-section">
+                    <ul class="care-list">
+                        {% if care_instructions.exercise_plan.type %}
+                        <li><strong>Activity:</strong> {{ care_instructions.exercise_plan.type | join(', ') }}</li>
+                        {% endif %}
+                        {% if care_instructions.exercise_plan.frequency %}
+                        <li><strong>Frequency:</strong> {{ care_instructions.exercise_plan.frequency }}</li>
+                        {% endif %}
+                        {% if care_instructions.exercise_plan.duration %}
+                        <li><strong>Duration:</strong> {{ care_instructions.exercise_plan.duration }}</li>
+                        {% endif %}
+                        {% if care_instructions.exercise_plan.precautions %}
+                        <li style="color: #b54708;"><strong>Precautions:</strong> {{ care_instructions.exercise_plan.precautions | join(', ') }}</li>
+                        {% endif %}
+                    </ul>
+                </div>
+                {% endif %}
+
+                {% if care_instructions.sleep_recommendations %}
+                <div class="hydration-advice" style="border-left-color: #8c6d3f; background: #faf9f5;">
+                    <strong>Rest &amp; Sleep Target:</strong> {{ care_instructions.sleep_recommendations }}
+                </div>
+                {% endif %}
+
+                {% if care_instructions.warning_signs or care_instructions.when_to_seek_help %}
+                <div class="warning-box">
+                    <h4>When To Seek Immediate Medical Attention</h4>
+                    <ul>
+                        {% for sign in care_instructions.warning_signs or [] %}
+                        <li>{{ sign }}</li>
+                        {% endfor %}
+                        {% for item in care_instructions.when_to_seek_help or [] %}
+                        <li>{{ item }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+
+                {% if care_instructions.additional_notes %}
+                <div class="clinical-notes-box" style="margin-top: 10px; margin-bottom: 0;">
+                    <strong>Additional Recovery Notes:</strong> {{ care_instructions.additional_notes }}
+                </div>
+                {% endif %}
+            </section>
+            {% endif %}
+
+            <!-- Follow-Up, QR Verification & Signature Authorization -->
+            <footer class="report-footer">
+                <div class="follow-up-info">
+                    {% if prescription and (prescription.follow_up_date or prescription.follow_up_notes) %}
+                    <div class="label">Follow-Up Review Schedule</div>
+                    {% if prescription.follow_up_date %}
+                    <div class="value">{{ prescription.follow_up_date }}</div>
+                    {% endif %}
+                    {% if prescription.follow_up_notes %}
+                    <div class="follow-up-sub">{{ prescription.follow_up_notes }}</div>
+                    {% endif %}
+                    {% else %}
+                    <div class="label">Continuity of Care</div>
+                    <div class="value">Carry this Dossier at Your Next Review</div>
+                    <div class="follow-up-sub">
+                        Scan the QR code to authenticate this record online or bring <span class="prov-mono">{{ report_number }}</span> to the pharmacy &amp; reception desk.
+                    </div>
+                    {% endif %}
+                </div>
+
+                {% if qr_code_base64 %}
+                <div class="qr-card">
+                    <img src="data:image/png;base64,{{ qr_code_base64 }}" alt="Verification QR Code">
+                    <div class="qr-label">Scan to Verify</div>
+                </div>
+                {% endif %}
+
+                <div class="signature-section">
+                    {% if report_status == "signed" %}
+                    <div class="seal-row">
+                        <div class="signed-seal">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                                <path d="m9 12 2 2 4-4" />
+                            </svg>
+                            Digitally Signed
+                        </div>
+                    </div>
+                    {% endif %}
+                    <div class="signature-line">
+                        <div class="doctor-name">{{ doctor.name }}</div>
+                        {% if doctor.registration_no %}
+                        <div class="date">Reg. {{ doctor.registration_no }}</div>
+                        {% endif %}
+                        <div class="date">Issued {{ visit_date }}</div>
+                    </div>
+                </div>
+            </footer>
+        </div>
+
+        <div class="report-meta-footer">
+            <span>DOSSIER {{ report_number }} • {{ visit_date }}</span>
+            <span>{% if checksum %}SHA-256 {{ checksum[:12] }}... • {% endif %}{% if qr_code_url %}Verify: {{ qr_code_url }}{% else %}MediLab Clinical Record{% endif %}</span>
+        </div>
+    </div>
+</body>
+</html>
