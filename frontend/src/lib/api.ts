@@ -44,8 +44,8 @@ function readAuthEnvelope(): {
     const key = localStorage.getItem("medinote-auth")
       ? "medinote-auth"
       : localStorage.getItem("auth-storage")
-      ? "auth-storage"
-      : null;
+        ? "auth-storage"
+        : null;
     if (!key) return { accessToken: null, refreshToken: null, parsed: null, storageKey: null };
     const parsed = JSON.parse(localStorage.getItem(key) || "{}");
     const accessToken =
@@ -612,7 +612,7 @@ export const visitsApi = {
     }
   },
 
-  update: async (id: string, data: Partial<VisitCreate> & { status?: Visit["status"] }): Promise<Visit> => {
+  update: async (id: string, data: Partial<VisitCreate> & { status?: string }): Promise<Visit> => {
     try {
       const res = await apiClient.patch<Visit>(`/visits/${id}`, data);
       return res.data;
@@ -623,7 +623,7 @@ export const visitsApi = {
         fallbackVisits[idx] = {
           ...fallbackVisits[idx],
           ...data,
-          status: data.status ?? fallbackVisits[idx].status,
+          status: (data.status as Visit["status"]) || fallbackVisits[idx].status,
         };
         return fallbackVisits[idx];
       }
@@ -692,19 +692,102 @@ export const recordingApi = {
 
   transcribeFile: async (
     file: File,
-    language = "en"
+    language = "en",
+    options?: {
+      modelSize?: string;
+      onProgress?: (info: {
+        stage: string;
+        progressPct: number;
+        processedSeconds?: number;
+        totalSeconds?: number;
+        previewText?: string;
+      }) => void;
+    }
   ): Promise<{
     text: string;
     language?: string;
     detected_languages?: string[];
     segments?: Array<{ text: string; language?: string }>;
+    duration_seconds?: number;
+    engine?: string;
   }> => {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("language", language);
+    if (options?.modelSize) {
+      formData.append("model_size", options.modelSize);
+    }
+
+    // Use non-blocking background job queue cleanly so 1-hour+ uploads never hit browser/Axios timeouts
+    try {
+      options?.onProgress?.({ stage: "Uploading audio...", progressPct: 2 });
+      const startRes = await apiClient.post<{
+        job_id: string;
+        status: string;
+        model_size?: string;
+      }>("/recording/transcribe-async", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+        timeout: 0,
+        onUploadProgress: (evt) => {
+          if (evt.total && evt.total > 0) {
+            const upPct = Math.max(1, Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
+            options?.onProgress?.({
+              stage: `Uploading audio (${upPct}%)...`,
+              progressPct: Math.max(1, Math.round(upPct * 0.05)),
+            });
+          }
+        },
+      });
+
+      const jobId = startRes.data?.job_id;
+      if (jobId) {
+        while (true) {
+          await new Promise((r) => setTimeout(r, 1100));
+          const jobRes = await apiClient.get<{
+            status: "queued" | "decoding" | "transcribing" | "completed" | "failed";
+            stage: string;
+            progress_pct: number;
+            processed_seconds?: number;
+            total_seconds?: number;
+            preview_text?: string;
+            result?: {
+              text: string;
+              language?: string;
+              detected_languages?: string[];
+              segments?: Array<{ text: string; language?: string }>;
+              duration_seconds?: number;
+              engine?: string;
+            };
+            error?: string;
+          }>(`/recording/transcribe-jobs/${jobId}`, { timeout: 30000 });
+
+          const job = jobRes.data;
+          options?.onProgress?.({
+            stage: job.stage || "Transcribing audio...",
+            progressPct: job.progress_pct ?? 10,
+            processedSeconds: job.processed_seconds,
+            totalSeconds: job.total_seconds,
+            previewText: job.preview_text,
+          });
+
+          if (job.status === "completed" && job.result) {
+            return job.result;
+          }
+          if (job.status === "failed") {
+            throw new Error(job.error || "Background audio transcription failed.");
+          }
+        }
+      }
+    } catch (err: any) {
+      // Fallback strictly if endpoint returned 404 (older backend), never swallow genuine errors
+      if (err?.response?.status !== 404) {
+        throw err;
+      }
+    }
+
     const res = await apiClient.post("/recording/transcribe", formData, {
       headers: { "Content-Type": "multipart/form-data" },
-      timeout: 120000,
+      timeout: 0,
     });
     return res.data;
   },
@@ -724,7 +807,7 @@ export const extractionApi = {
     try {
       const res = await apiClient.post<
         ExtractionResponse | { visit_id?: string; extraction?: ExtractionResponse; saved?: boolean }
-      >(`/extraction/visit/${visitId}/extract`, payload || {}, { timeout: 90000 });
+      >(`/extraction/visit/${visitId}/extract`, payload || {}, { timeout: 180000 });
       const data = res.data;
       if (data && typeof data === "object" && "extraction" in data && data.extraction) {
         return {
@@ -834,7 +917,7 @@ export const reportsApi = {
         format: data.format || "pdf",
         include_hindi: data.include_hindi ?? true,
         qr_verification: data.qr_verification ?? true,
-      }, { timeout: 90000 });
+      }, { timeout: 180000 });
       // Normalize response whether backend returns ReportResponse or ReportGenerateResponse
       const payload = res.data;
       return {
@@ -859,7 +942,7 @@ export const reportsApi = {
   },
 
   generateAll: async (visitId: string): Promise<{ visit_id: string; reports: Array<{ type: string; report_id: string; report_number: string }> }> => {
-    const res = await apiClient.post(`/reports/visit/${visitId}/generate-all`, {}, { timeout: 90000 });
+    const res = await apiClient.post(`/reports/visit/${visitId}/generate-all`, {}, { timeout: 180000 });
     return res.data;
   },
 

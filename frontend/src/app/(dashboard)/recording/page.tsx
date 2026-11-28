@@ -137,6 +137,13 @@ export default function RecordingPage() {
     Array<{ id: string; report_number: string; report_type: string; status: string }>
   >([]);
   const [isTranscribingFile, setIsTranscribingFile] = useState(false);
+  const [uploadModelSize, setUploadModelSize] = useState<"small" | "base" | "tiny">("small");
+  const [uploadProgress, setUploadProgress] = useState<{
+    stage: string;
+    progressPct: number;
+    processedSeconds?: number;
+    totalSeconds?: number;
+  } | null>(null);
   const [isExtracting, setIsExtracting] = useState(false);
   const [isGeneratingReport, setIsGeneratingReport] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -647,8 +654,19 @@ export default function RecordingPage() {
     }
     setErrorMessage(null);
     setIsTranscribingFile(true);
+    setUploadProgress({ stage: "Uploading audio...", progressPct: 2 });
     try {
-      const result = await recordingApi.transcribeFile(file, language);
+      const result = await recordingApi.transcribeFile(file, language, {
+        modelSize: uploadModelSize,
+        onProgress: (info) => {
+          setUploadProgress({
+            stage: info.stage,
+            progressPct: info.progressPct,
+            processedSeconds: info.processedSeconds,
+            totalSeconds: info.totalSeconds,
+          });
+        },
+      });
       const combined =
         result.text ||
         (result.segments || []).map((s) => s.text).join(" ").trim();
@@ -673,8 +691,9 @@ export default function RecordingPage() {
             Array.from(new Set([...prevLangs, ...langs]))
           );
         }
+        const durNote = result.duration_seconds ? ` • ${formatDuration(Math.round(result.duration_seconds))}` : "";
         setSwitchNotice(
-          `Appended audio file (${file.name}, detected: ${langs.join(", ") || result.language || language})`
+          `Transcribed ${file.name}${durNote} (${uploadModelSize.toUpperCase()} • ${langs.join(", ") || result.language || language})`
         );
       } else {
         setErrorMessage("No speech detected in uploaded audio file.");
@@ -682,10 +701,12 @@ export default function RecordingPage() {
     } catch (err: any) {
       setErrorMessage(
         err?.response?.data?.detail ||
+        err?.message ||
         "Audio file transcription failed. Make sure the backend server is running."
       );
     } finally {
       setIsTranscribingFile(false);
+      setUploadProgress(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
@@ -1142,10 +1163,34 @@ export default function RecordingPage() {
                 />
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    value={uploadModelSize}
+                    onValueChange={(v) => setUploadModelSize(v as "small" | "base" | "tiny")}
+                    disabled={isTranscribingFile}
+                  >
+                    <SelectTrigger
+                      className="w-44 h-8 text-xs font-medium bg-background"
+                      aria-label="Whisper model quality"
+                    >
+                      <SelectValue placeholder="Model tier" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="small" className="text-xs">
+                        Whisper Small (High Accuracy)
+                      </SelectItem>
+                      <SelectItem value="base" className="text-xs">
+                        Whisper Base (Fast • 1h Audio)
+                      </SelectItem>
+                      <SelectItem value="tiny" className="text-xs">
+                        Whisper Tiny (Ultra Fast)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="audio/*,.wav,.mp3,.m4a,.webm,.ogg"
+                    accept="audio/*,.wav,.mp3,.m4a,.webm,.ogg,.flac"
                     className="hidden"
                     onChange={handleFileUpload}
                   />
@@ -1162,10 +1207,31 @@ export default function RecordingPage() {
                     ) : (
                       <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    {isTranscribingFile ? "Transcribing..." : "Upload Audio"}
+                    {isTranscribingFile
+                      ? `${uploadProgress?.progressPct ?? 0}% Transcribing...`
+                      : "Upload Audio (up to 1h+)"}
                   </Button>
                 </div>
               </div>
+
+              {isTranscribingFile && uploadProgress && (
+                <div className="p-3 rounded-lg border border-primary/25 bg-accent/40 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 font-medium text-foreground">
+                    <span>{uploadProgress.stage}</span>
+                    <span className="font-mono tabular-nums text-primary">
+                      {uploadProgress.totalSeconds && uploadProgress.totalSeconds > 0
+                        ? `${formatDuration(Math.round(uploadProgress.processedSeconds || 0))} / ${formatDuration(Math.round(uploadProgress.totalSeconds))}`
+                        : `${uploadProgress.progressPct}%`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-border overflow-hidden">
+                    <div
+                      className="h-full bg-primary transition-all duration-300"
+                      style={{ width: `${Math.max(4, Math.min(100, uploadProgress.progressPct))}%` }}
+                    />
+                  </div>
+                </div>
+              )}
 
               <EditableTranscript
                 text={transcriptText}
