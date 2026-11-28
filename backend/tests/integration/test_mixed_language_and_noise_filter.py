@@ -354,3 +354,51 @@ async def test_multivoice_noisy_trilingual_and_multidrug_wav_fixtures(
     pcm = next(m for m in meds_multi if "paracetamol" in m["name"].lower())
     assert panto["times_per_day"] == 1 and panto["relation_to_food"] == "empty_stomach" and panto["duration_days"] == 7
     assert pcm["times_per_day"] == 3 and pcm["relation_to_food"] == "after" and pcm["duration_days"] == 4
+
+
+def test_pyav_decodes_containers_without_system_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Bundled PyAV decodes MP3/OGG/WebM/M4A even when system ffmpeg binary is absent."""
+    import shutil
+
+    monkeypatch.setattr(shutil, "which", lambda *_args, **_kwargs: None)
+    for fname in (
+        "en_fever_rx.mp3",
+        "en_fever_rx.ogg",
+        "en_fever_rx.webm",
+        "en_fever_rx.m4a",
+        "en_fever_rx_48k_stereo.wav",
+    ):
+        arr, dur = decode_audio_bytes_to_float32(
+            (FIXTURES_DIR / fname).read_bytes(),
+            allow_raw_pcm=False,
+        )
+        assert arr.dtype == np.float32
+        assert dur > 10.0, f"Expected >10s decoded for {fname}, got {dur}"
+        assert float(np.sqrt(np.mean(arr**2))) > 0.01
+
+    bad_arr, bad_dur = decode_audio_bytes_to_float32(b"OggS_corrupt_payload", allow_raw_pcm=True)
+    assert bad_arr.size == 0
+    assert bad_dur == 0.0
+
+
+@pytest.mark.asyncio
+async def test_seed_default_patients_is_idempotent(
+    db_session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Starter demo patients seed cleanly on an empty database without duplicating on restart."""
+    from contextlib import asynccontextmanager
+    from sqlalchemy import select
+    from app.db import session as db_session_mod
+    from app.models.patient import Patient
+
+    @asynccontextmanager
+    async def _test_session_maker():
+        yield db_session
+
+    monkeypatch.setattr(db_session_mod, "async_session_maker", _test_session_maker)
+    await db_session_mod._seed_default_patients()
+    await db_session_mod._seed_default_patients()
+
+    rows = (await db_session.execute(select(Patient).order_by(Patient.patient_id))).scalars().all()
+    assert [p.patient_id for p in rows] == ["PAT-2026-00001", "PAT-2026-00002"]

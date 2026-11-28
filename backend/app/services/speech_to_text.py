@@ -7,7 +7,7 @@ Engineered for offline/laptop low-latency streaming and file transcription:
 - Resolves locally cached HuggingFace faster-whisper models first (`local_files_only=True`)
   so startup works completely offline with zero network stalls.
 - Supports direct Int16 16kHz PCM numpy arrays (zero ffmpeg subprocess overhead per live chunk)
-  as well as WAV/WebM/MP3/M4A/OGG container decoding via stdlib `wave` or `ffmpeg`.
+  as well as WAV/WebM/MP3/M4A/OGG container decoding via stdlib `wave`, bundled `PyAV`, or `ffmpeg`.
 - RMS energy silence gating avoids decoding silent frames on CPU.
 """
 
@@ -162,6 +162,56 @@ def pcm16_bytes_to_float32(pcm_bytes: bytes, sample_rate: int = 16000) -> np.nda
     return arr
 
 
+def _is_pyav_available() -> bool:
+    """Return True when bundled PyAV (`av`) is importable for in-process audio decoding."""
+    try:
+        import av  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
+def _decode_audio_with_pyav(audio_data: bytes) -> Optional[tuple[np.ndarray, float]]:
+    """Decode compressed audio containers in-process using bundled PyAV (no external ffmpeg binary)."""
+    if not audio_data:
+        return None
+    try:
+        import av
+    except ImportError:
+        return None
+
+    chunks: list[np.ndarray] = []
+    try:
+        with av.open(io.BytesIO(audio_data)) as container:
+            audio_streams = [s for s in container.streams if s.type == "audio"]
+            if not audio_streams:
+                return None
+            resampler = av.audio.resampler.AudioResampler(
+                format="fltp",
+                layout="mono",
+                rate=16000,
+            )
+            for frame in container.decode(audio_streams[0]):
+                for resampled in resampler.resample(frame):
+                    arr = resampled.to_ndarray()
+                    if arr.size:
+                        chunks.append(arr.reshape(-1).astype(np.float32, copy=False))
+            for resampled in resampler.resample(None):
+                arr = resampled.to_ndarray()
+                if arr.size:
+                    chunks.append(arr.reshape(-1).astype(np.float32, copy=False))
+    except Exception as exc:
+        logger.debug("PyAV audio decode failed: %s", exc)
+        return None
+
+    if not chunks:
+        return None
+    audio_f32 = np.clip(np.concatenate(chunks), -1.0, 1.0).astype(np.float32, copy=False)
+    duration = round(float(audio_f32.size) / 16000.0, 3)
+    return audio_f32, duration
+
+
 def decode_audio_bytes_to_float32(
     audio_data: bytes,
     assumed_pcm_sample_rate: int = 16000,
@@ -205,6 +255,11 @@ def decode_audio_bytes_to_float32(
 
     if is_container or audio_data.startswith(b"RIFF") or not allow_raw_pcm:
         ffmpeg_bin = shutil.which("ffmpeg")
+        if ffmpeg_bin is None:
+            decoded = _decode_audio_with_pyav(audio_data)
+            if decoded is not None:
+                return decoded
+            return np.zeros(0, dtype=np.float32), 0.0
         if ffmpeg_bin:
             proc = subprocess.run(
                 [
@@ -1049,6 +1104,7 @@ class UnifiedSpeechToTextService:
             "google_speech_configured": bool(settings.GOOGLE_APPLICATION_CREDENTIALS),
             "offline_ready": len(cached_models) > 0,
             "ffmpeg_available": bool(shutil.which("ffmpeg")),
+            "pyav_available": _is_pyav_available(),
         }
 
     async def transcribe_pcm_array(

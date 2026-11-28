@@ -760,14 +760,10 @@ class ReportService:
         css_path = self.styles_dir / "report.css"
         inline_css = css_path.read_text(encoding="utf-8") if css_path.exists() else ""
         qr_b64 = qr_code_base64 or self._generate_qr_code(context.qr_code_url or "")
-        rendered = template.render(
+        return template.render(
             **context.model_dump(),
             qr_code_base64=qr_b64,
             inline_css=inline_css,
-        )
-        return rendered.replace(
-            "<!-- INLINE_REPORT_CSS -->",
-            f"<style>\n{inline_css}\n    </style>",
         )
 
     def _generate_qr_png_bytes(self, data: Optional[str]) -> Optional[bytes]:

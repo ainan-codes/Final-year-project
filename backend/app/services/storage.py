@@ -7,8 +7,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO, Optional
 
-from minio import Minio
-from minio.error import S3Error
+try:
+    from minio import Minio
+    from minio.error import S3Error
+except ImportError:  # pragma: no cover - optional object storage dependency
+    Minio = None  # type: ignore[assignment,misc]
+    S3Error = Exception  # type: ignore[assignment,misc]
 
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -27,7 +31,7 @@ class StorageService:
         self.client: Optional[Minio] = None
 
         configured = (settings.STORAGE_BACKEND or "auto").strip().lower()
-        if configured in {"minio", "s3", "auto"}:
+        if configured in {"minio", "s3", "auto"} and Minio is not None:
             try:
                 client = Minio(
                     settings.MINIO_ENDPOINT,

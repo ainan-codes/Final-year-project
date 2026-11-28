@@ -53,6 +53,7 @@ async def init_db() -> None:
 
     if settings.AUTO_SEED_DEMO_DATA:
         await _seed_default_doctor()
+        await _seed_default_patients()
 
 
 async def _seed_default_doctor() -> None:
@@ -78,6 +79,50 @@ async def _seed_default_doctor() -> None:
             )
             session.add(doctor)
             await session.commit()
+
+
+async def _seed_default_patients() -> None:
+    """Seed starter demo patients on first fresh launch so charts work immediately without Docker."""
+    from datetime import date
+    from app.models.patient import Patient
+
+    async with async_session_maker() as session:
+        existing = await session.execute(select(Patient.id).limit(1))
+        if existing.scalar_one_or_none() is not None:
+            return
+
+        starter_patients = [
+            Patient(
+                patient_id="PAT-2026-00001",
+                first_name="Rahul",
+                last_name="Sharma",
+                date_of_birth=date(1988, 5, 14),
+                gender="male",
+                blood_group="O+",
+                phone_primary="+919811100001",
+                email="rahul.sharma@example.com",
+                allergies=["Penicillin"],
+                chronic_conditions=["Mild Asthma"],
+                current_medications=[],
+                status="active",
+            ),
+            Patient(
+                patient_id="PAT-2026-00002",
+                first_name="Priya",
+                last_name="Nair",
+                date_of_birth=date(1993, 9, 21),
+                gender="female",
+                blood_group="B+",
+                phone_primary="+919811100002",
+                email="priya.nair@example.com",
+                allergies=[],
+                chronic_conditions=[],
+                current_medications=[],
+                status="active",
+            ),
+        ]
+        session.add_all(starter_patients)
+        await session.commit()
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
