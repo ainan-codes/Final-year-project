@@ -1,0 +1,122 @@
+"""Application configuration using Pydantic Settings."""
+
+from functools import lru_cache
+from typing import Any, Optional
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # Application
+    APP_NAME: str = "MediNote-AI"
+    APP_VERSION: str = "0.1.0"
+    DEBUG: bool = False
+    LOG_LEVEL: str = "INFO"
+    ALLOWED_HOSTS: str = "localhost,127.0.0.1"
+    CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+    FRONTEND_URL: str = "http://localhost:3000"
+
+    # Database (defaults to local SQLite for zero-Docker offline runs; overridden by env in Docker)
+    DATABASE_URL: str = "sqlite+aiosqlite:///./medilab_local.db"
+    AUTO_SEED_DEMO_DATA: bool = True
+
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def parse_debug_flag(cls, v: Any) -> bool:
+        """Accept common OS DEBUG strings such as 'release' or 'debug' without crashing."""
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            normalized = v.strip().lower()
+            if normalized in {"1", "true", "yes", "on", "debug", "dev", "development"}:
+                return True
+            if normalized in {"0", "false", "no", "off", "release", "prod", "production", ""}:
+                return False
+        return bool(v)
+
+    # Redis
+    REDIS_URL: str = "redis://localhost:6379"
+
+    # Security
+    SECRET_KEY: str = "change_this_in_production"
+    JWT_SECRET_KEY: str = "change_this_in_production"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # External APIs / Local LLM
+    GROQ_API_KEY: Optional[str] = None
+    GOOGLE_APPLICATION_CREDENTIALS: Optional[str] = None
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "llama3.2:3b"
+
+    # Open-Source Whisper Settings
+    WHISPER_MODEL: str = "base"  # tiny, base, small, medium, large, large-v3
+    WHISPER_STREAM_MODEL: str = "tiny"  # fast model for low-latency CPU live streaming
+    WHISPER_DEVICE: str = "auto"  # auto, cuda, cpu
+    WHISPER_COMPUTE_TYPE: str = "int8"  # auto, float16, int8, int8_float32
+    WHISPER_LANGUAGE: Optional[str] = None  # None for auto-detect or en, hi, ta, etc.
+    WHISPER_BEAM_SIZE: int = 1
+    WHISPER_VAD_FILTER: bool = True
+    WHISPER_CPU_THREADS: int = 4
+    WHISPER_LOCAL_ONLY: bool = False
+
+    # Storage
+    STORAGE_BACKEND: str = "auto"  # auto (MinIO with local fallback), local, minio, s3
+    LOCAL_STORAGE_PATH: str = "./storage"
+    MINIO_ENDPOINT: str = "localhost:9000"
+    MINIO_ACCESS_KEY: str = "minioadmin"
+    MINIO_SECRET_KEY: str = "minioadmin123"
+    MINIO_BUCKET: str = "medinote"
+    MINIO_SECURE: bool = False
+
+    # AWS S3 (if using S3)
+    AWS_ACCESS_KEY_ID: Optional[str] = None
+    AWS_SECRET_ACCESS_KEY: Optional[str] = None
+    AWS_REGION: str = "ap-south-1"
+    S3_BUCKET: Optional[str] = None
+
+    # Email (optional)
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587
+    SMTP_USER: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    SMTP_FROM: Optional[str] = None
+
+    # Monitoring
+    SENTRY_DSN: Optional[str] = None
+
+    @property
+    def allowed_hosts_list(self) -> list[str]:
+        """Get allowed hosts as a list."""
+        return [host.strip() for host in self.ALLOWED_HOSTS.split(",") if host.strip()]
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Get CORS origins as a list."""
+        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def is_sqlite(self) -> bool:
+        """Return True if configured DATABASE_URL uses SQLite."""
+        return self.DATABASE_URL.startswith("sqlite")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Get cached settings instance."""
+    return Settings()
+
+
+# Convenience instance
+settings = get_settings()
