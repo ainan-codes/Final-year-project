@@ -695,6 +695,7 @@ export const recordingApi = {
     language = "en",
     options?: {
       modelSize?: string;
+      useSarvam?: boolean;
       onProgress?: (info: {
         stage: string;
         progressPct: number;
@@ -711,6 +712,33 @@ export const recordingApi = {
     duration_seconds?: number;
     engine?: string;
   }> => {
+    // If Sarvam is selected, use the Sarvam endpoint
+    if (options?.useSarvam || options?.modelSize === "sarvam") {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("language", language);
+      
+      options?.onProgress?.({ stage: "Transcribing with Sarvam AI...", progressPct: 10 });
+      
+      try {
+        const res = await apiClient.post("/recording/transcribe-sarvam", formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+          timeout: 180000,
+        });
+        
+        options?.onProgress?.({ stage: "Sarvam transcription complete", progressPct: 100 });
+        
+        return {
+          text: res.data.transcript || "",
+          language: res.data.language || language,
+          engine: "sarvam",
+          ...res.data,
+        };
+      } catch (err: any) {
+        throw new Error(err?.response?.data?.detail || "Sarvam transcription failed");
+      }
+    }
+
     const formData = new FormData();
     formData.append("file", file);
     formData.append("language", language);
