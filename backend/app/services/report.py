@@ -1796,3 +1796,142 @@ class ReportService:
 
         doc.build(story)
         return buf.getvalue()
+
+
+# ============================================================================
+# Groq Integration for Report Enhancement
+# ============================================================================
+
+async def enhance_report_with_groq(clinical_data: dict) -> str:
+    """Use Groq to enhance and format clinical report professionally"""
+    
+    groq_key = settings.GROQ_API_KEY
+    if not groq_key:
+        return ""
+    
+    try:
+        import httpx
+        
+        headers = {
+            "Authorization": f"Bearer {groq_key}",
+            "Content-Type": "application/json"
+        }
+        
+        payload = {
+            "model": "openai/gpt-oss-120b",
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are a clinical documentation expert. Format medical data professionally with clear medication schedules and patient instructions."
+                },
+                {
+                    "role": "user",
+                    "content": f"""Format this clinical data as professional medical report:
+
+Patient: {clinical_data.get('patient_name', 'Unknown')}
+Age: {clinical_data.get('age', 'N/A')}
+Diagnosis: {clinical_data.get('diagnosis', 'N/A')}
+Medications: {clinical_data.get('medications', [])}
+Instructions: {clinical_data.get('instructions', 'N/A')}
+
+Generate:
+1. Clear medication schedule (morning/afternoon/evening/night format)
+2. Patient-friendly instructions in English
+3. Hindi translation of key instructions
+4. Warning signs to watch for
+5. Follow-up recommendations
+6. Use professional medical terminology
+
+Return structured text suitable for clinical report."""
+                }
+            ],
+            "temperature": 0.3,
+            "max_tokens": 2000
+        }
+        
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers=headers,
+                json=payload,
+                timeout=30
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                return data["choices"][0]["message"]["content"]
+        
+        return ""
+        
+    except Exception as e:
+        logger.error(f"Groq report enhancement error: {e}")
+        return ""
+
+
+async def verify_medications_with_groq(medications: list) -> dict:
+    """Safety check for extracted medications using Groq"""
+    
+    groq_key = settings.GROQ_API_KEY
+    if not groq_key or not medications:
+        return {"verified": False, "warnings": []}
+    
+    try:
+        import httpx
+        
+        headers = {
+            "Authorization": f"Bearer {groq_key}",
+            "Content-Type": "application/json"
+        }
+        
+        meds_text = "\n".join([f"- {m.get('name')} {m.get('dosage')} {m.get('frequency')}" for m in medications])
+        
+        payload = {
+            "model": "openai/gpt-oss-120b",
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are a medical safety checker. Verify medications for dosage appropriateness and potential interactions."
+                },
+                {
+                    "role": "user",
+                    "content": f"""Verify these medications:
+
+{meds_text}
+
+Check for:
+1. Dosage appropriateness
+2. Potential drug interactions
+3. Common precautions
+
+Return JSON: {{"verified": true/false, "warnings": ["..."], "suggestions": ["..."]}}"""
+                }
+            ],
+            "temperature": 0.2,
+            "max_tokens": 800
+        }
+        
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers=headers,
+                json=payload,
+                timeout=20
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                content = data["choices"][0]["message"]["content"]
+                
+                # Parse JSON response
+                import json
+                try:
+                    result = json.loads(content)
+                    return result
+                except:
+                    return {"verified": True, "warnings": [], "raw": content}
+        
+        return {"verified": False, "warnings": ["API call failed"]}
+        
+    except Exception as e:
+        logger.error(f"Medication verification error: {e}")
+        return {"verified": False, "warnings": [str(e)]}

@@ -549,3 +549,86 @@ class ExtractionService:
             await self.db.rollback()
             raise
         return True
+
+
+# ============================================================================
+# Groq + Sarvam Integration for Enhanced Extraction
+# ============================================================================
+
+async def extract_with_groq(transcript: str, language: str = "en") -> dict:
+    '''Extract clinical data using Groq LLM (Primary extraction engine)'''
+    
+    groq_key = settings.GROQ_API_KEY
+    if not groq_key:
+        logger.warning("Groq API key not configured, falling back to Sarvam")
+        return await extract_with_sarvam(transcript, language)
+    
+    try:
+        import httpx
+        
+        headers = {
+            "Authorization": f"Bearer {groq_key}",
+            "Content-Type": "application/json"
+        }
+        
+        payload = {
+            "model": "openai/gpt-oss-120b",
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are a medical AI. Extract: medications (name, dosage, frequency, duration), diagnosis, symptoms, vitals."
+                },
+                {
+                    "role": "user",
+                    "content": f"Extract all clinical info:\n\n{transcript}\n\nReturn as JSON"
+                }
+            ],
+            "temperature": 0.3,
+            "max_tokens": 2000
+        }
+        
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers=headers,
+                json=payload,
+                timeout=30
+            )
+            
+            if response.status_code != 200:
+                return await extract_with_sarvam(transcript, language)
+            
+            data = response.json()
+            return {
+                "status": "success",
+                "engine": "groq",
+                "content": data["choices"][0]["message"]["content"]
+            }
+            
+    except Exception as e:
+        return await extract_with_sarvam(transcript, language)
+
+
+async def extract_with_sarvam(transcript: str, language: str = "en") -> dict:
+    '''Extract clinical data using Sarvam (Fallback)'''
+    
+    sarvam_key = settings.SARVAM_API_KEY
+    if not sarvam_key:
+        return {"status": "error", "engine": "none"}
+    
+    try:
+        from sarvamai import SarvamAI
+        sarvam = SarvamAI(api_subscription_key=sarvam_key)
+        
+        response = sarvam.chat.completions(
+            model="sarvam-105b",
+            messages=[
+                {"role": "system", "content": "Extract clinical data as JSON"},
+                {"role": "user", "content": f"Extract from: {transcript}"}
+            ]
+        )
+        
+        content = response.choices[0].message.content if response.choices else {}
+        return {"status": "success", "engine": "sarvam", "content": content}
+    except Exception as e:
+        return {"status": "error", "engine": "sarvam", "content": str(e)}

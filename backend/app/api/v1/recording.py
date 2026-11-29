@@ -38,6 +38,12 @@ from app.services.llm import get_llm_engine_status
 from app.services.recording import RecordingService, session_manager
 from app.services.speech_to_text import get_stt_service
 
+try:
+    from sarvamai import SarvamAI
+    SARVAM_AVAILABLE = True
+except ImportError:
+    SARVAM_AVAILABLE = False
+
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/recording", tags=["Recording"])
@@ -149,6 +155,123 @@ async def transcribe_audio_file(
         payload = result.to_dict()
         payload["transcript"] = result.text
         return payload
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+@router.post("/transcribe-sarvam")
+async def transcribe_with_sarvam(
+    current_user: CurrentUser,
+    file: UploadFile = File(...),
+    language: str = Form(default="en-IN"),
+):
+    """Transcribe using Sarvam AI for real-time extraction with clinical context"""
+    
+    if not SARVAM_AVAILABLE:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="Sarvam AI SDK not available. Install with: pip install sarvamai"
+        )
+    
+    if not settings.SARVAM_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Sarvam API key not configured"
+        )
+    
+    # Stream file to temp
+    tmp_path, total_bytes = await _stream_upload_to_tempfile(file)
+    
+    if total_bytes == 0:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded audio file is empty"
+        )
+    
+    try:
+        # Initialize Sarvam
+        sarvam = SarvamAI(api_subscription_key=settings.SARVAM_API_KEY)
+        
+        # For now, we'll use Sarvam for clinical extraction on transcribed text
+        # First transcribe with existing Whisper
+        stt_service = get_stt_service(language)
+        transcription_result = await stt_service.transcribe_audio_file(
+            tmp_path,
+            language=language,
+            model_size="small"
+        )
+        
+        transcript_text = transcription_result.text
+        
+        # Then use Sarvam Chat for clinical extraction
+        logger.info(f"Using Sarvam for clinical extraction on {len(transcript_text)} chars")
+        
+        response = sarvam.chat.completions(
+            model="sarvam-105b",
+            messages=[
+                {
+                    "role": "system",
+                    "content": "You are a medical assistant. Extract ALL clinical information including EVERY medication with exact dosage, frequency, duration."
+                },
+                {
+                    "role": "user",
+                    "content": f"""Extract complete clinical data from this consultation. CRITICAL: Extract EVERY medication mentioned.
+
+{transcript_text}
+
+Return ONLY valid JSON (no markdown):
+{{
+  "chief_complaint": "...",
+  "symptoms": ["..."],
+  "physical_findings": "...",
+  "diagnosis": "...",
+  "medications": [
+    {{"name": "...", "dosage": "...", "frequency": "...", "duration_days": 0, "timing": "..."}}
+  ],
+  "vitals": {{"bp": "", "temp": "", "hr": "", "spo2": ""}},
+  "instructions": "...",
+  "follow_up": "..."
+}}"""
+                }
+            ],
+            temperature=0.3,
+            max_tokens=1500
+        )
+        
+        extraction = None
+        if hasattr(response, 'choices') and response.choices:
+            extraction_text = response.choices[0].message.content
+            try:
+                import json as json_lib
+                extraction = json_lib.loads(extraction_text)
+            except:
+                extraction = extraction_text
+        
+        return {
+            "status": "success",
+            "engine": "sarvam",
+            "language": language,
+            "transcript": transcript_text,
+            "extraction": extraction,
+            "transcript_length": len(transcript_text),
+            "file_size_bytes": total_bytes
+        }
+        
+    except Exception as e:
+        logger.error(f"Sarvam transcription error: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Sarvam transcription failed: {str(e)}"
+        )
     finally:
         if tmp_path.exists():
             try:
