@@ -73,7 +73,7 @@ function downsampleTo16kPcm16(
 ): ArrayBuffer {
   const targetRate = 16000;
   let samples = input;
-  if (inputSampleRate !== targetRate && inputSampleRate > targetRate) {
+  if (inputSampleRate > targetRate) {
     const ratio = inputSampleRate / targetRate;
     const outLen = Math.floor(input.length / ratio);
     const resampled = new Float32Array(outLen);
@@ -83,6 +83,19 @@ function downsampleTo16kPcm16(
       let sum = 0;
       for (let j = start; j < end; j++) sum += input[j];
       resampled[i] = sum / Math.max(1, end - start);
+    }
+    samples = resampled;
+  } else if (inputSampleRate > 0 && inputSampleRate < targetRate && input.length > 0) {
+    const ratio = inputSampleRate / targetRate;
+    const outLen = Math.max(1, Math.round(input.length / ratio));
+    const resampled = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const srcPos = Math.min(input.length - 1, i * ratio);
+      const idx = Math.floor(srcPos);
+      const frac = srcPos - idx;
+      const s0 = input[idx];
+      const s1 = input[Math.min(input.length - 1, idx + 1)];
+      resampled[i] = s0 + (s1 - s0) * frac;
     }
     samples = resampled;
   }
@@ -116,6 +129,7 @@ function buildWsUrl(wsPath: string): string {
 }
 
 type ReportDocType = "full" | "prescription" | "diet" | "care";
+type UploadModelTier = "large-v3-turbo" | "large-v3" | "small" | "medium" | "base" | "tiny";
 
 export default function RecordingPage() {
   const router = useRouter();
@@ -137,7 +151,8 @@ export default function RecordingPage() {
     Array<{ id: string; report_number: string; report_type: string; status: string }>
   >([]);
   const [isTranscribingFile, setIsTranscribingFile] = useState(false);
-  const [uploadModelSize, setUploadModelSize] = useState<"small" | "base" | "tiny">("base");
+  const [uploadModelSize, setUploadModelSize] = useState<UploadModelTier>("small");
+  const userSelectedUploadModelRef = useRef<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<{
     stage: string;
     progressPct: number;
@@ -168,6 +183,7 @@ export default function RecordingPage() {
   const lastExtractedTranscriptRef = useRef<string>("");
   const hydratedVisitRef = useRef<string | null>(null);
   const latestTranscriptRef = useRef<string>("");
+  const transcriptEditedByUserRef = useRef<boolean>(false);
   const wsCompletionResolverRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -222,6 +238,12 @@ export default function RecordingPage() {
     staleTime: 60_000,
     retry: false,
   });
+
+  useEffect(() => {
+    if (!userSelectedUploadModelRef.current && engineStatus?.device === "cloud") {
+      setUploadModelSize("large-v3-turbo");
+    }
+  }, [engineStatus?.device]);
 
   const { data: preselectedPatient } = usePatient(preselectedPatientId || "");
   const { data: patientsData, isLoading: patientsLoading } = usePatients({
@@ -362,6 +384,7 @@ export default function RecordingPage() {
     lastWsFullTextRef.current = "";
     lastExtractedTranscriptRef.current = "";
     latestTranscriptRef.current = "";
+    transcriptEditedByUserRef.current = false;
     hydratedVisitRef.current = null;
     setSelectedPatient(patient);
     setVisitId(null);
@@ -382,6 +405,7 @@ export default function RecordingPage() {
     setErrorMessage(null);
     setSwitchNotice(null);
     pausedRef.current = false;
+    transcriptEditedByUserRef.current = false;
     sessionBaseTranscriptRef.current = transcriptText.trim();
     committedWsTextRef.current = "";
     lastWsFullTextRef.current = "";
@@ -389,18 +413,30 @@ export default function RecordingPage() {
 
     try {
       setStatus("connecting");
-      const audioConstraints: MediaTrackConstraints = {
+      const baseAudioConstraints: MediaTrackConstraints = {
         channelCount: 1,
         sampleRate: 16000,
         echoCancellation: true,
         noiseSuppression: true,
-        ...(selectedDeviceId && selectedDeviceId !== "default"
-          ? { deviceId: { exact: selectedDeviceId } }
-          : {}),
       };
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: audioConstraints,
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio:
+            selectedDeviceId && selectedDeviceId !== "default"
+              ? { ...baseAudioConstraints, deviceId: { exact: selectedDeviceId } }
+              : baseAudioConstraints,
+        });
+      } catch (micErr) {
+        if (selectedDeviceId && selectedDeviceId !== "default") {
+          setSelectedDeviceId("default");
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: baseAudioConstraints,
+          });
+        } else {
+          throw micErr;
+        }
+      }
       streamRef.current = stream;
       refreshAudioInputs();
 
@@ -412,7 +448,15 @@ export default function RecordingPage() {
       });
       setActiveSessionId(session.session_id);
 
-      const audioCtx = new AudioContext({ sampleRate: 16000 });
+      let audioCtx: AudioContext;
+      try {
+        audioCtx = new AudioContext({ sampleRate: 16000 });
+      } catch {
+        audioCtx = new AudioContext();
+      }
+      if (audioCtx.state === "suspended") {
+        await audioCtx.resume().catch(() => {});
+      }
       audioCtxRef.current = audioCtx;
       const source = audioCtx.createMediaStreamSource(stream);
       sourceNodeRef.current = source;
@@ -608,7 +652,7 @@ export default function RecordingPage() {
         const timeout = setTimeout(() => {
           wsCompletionResolverRef.current = null;
           resolve();
-        }, 1500);
+        }, 12000);
         wsCompletionResolverRef.current = () => {
           clearTimeout(timeout);
           wsCompletionResolverRef.current = null;
@@ -621,7 +665,9 @@ export default function RecordingPage() {
 
     if (activeSessionId) {
       try {
-        const sentOverride = latestTranscriptRef.current.trim() || undefined;
+        const sentOverride = transcriptEditedByUserRef.current
+          ? latestTranscriptRef.current.trim() || undefined
+          : undefined;
         const res = await recordingApi.stopSession(
           activeSessionId,
           true,
@@ -633,6 +679,19 @@ export default function RecordingPage() {
             latestTranscriptRef.current = merged;
             setTranscriptText(merged);
           }
+        }
+        const finalLangs =
+          res.detected_languages && res.detected_languages.length > 0
+            ? res.detected_languages
+            : res.detected_language &&
+                res.detected_language !== "auto" &&
+                res.detected_language !== "hinglish"
+              ? [res.detected_language]
+              : [];
+        if (finalLangs.length > 0) {
+          setDetectedLanguages((prev) =>
+            Array.from(new Set([...prev, ...finalLangs]))
+          );
         }
       } catch (err: any) {
         setErrorMessage(
@@ -797,6 +856,7 @@ export default function RecordingPage() {
     lastWsFullTextRef.current = "";
     lastExtractedTranscriptRef.current = "";
     latestTranscriptRef.current = "";
+    transcriptEditedByUserRef.current = false;
     hydratedVisitRef.current = null;
     setSwitchNotice(null);
     setSelectedPatient(null);
@@ -1052,7 +1112,9 @@ export default function RecordingPage() {
                     Speech Engine
                   </span>
                   <span className="font-mono font-semibold text-foreground mt-0.5 block truncate">
-                    {engineStatus ? `Whisper ${engineStatus.stt_model}` : "Local Check"}
+                    {engineStatus
+                      ? `Whisper ${engineStatus.stt_model} • ${engineStatus.device.toUpperCase()}`
+                      : "Local Check"}
                   </span>
                 </div>
                 <div className="p-3 rounded-lg border border-border bg-background">
@@ -1168,24 +1230,36 @@ export default function RecordingPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
                     value={uploadModelSize}
-                    onValueChange={(v) => setUploadModelSize(v as "small" | "base" | "tiny")}
+                    onValueChange={(v) => {
+                      userSelectedUploadModelRef.current = true;
+                      setUploadModelSize(v as UploadModelTier);
+                    }}
                     disabled={isTranscribingFile}
                   >
                     <SelectTrigger
-                      className="w-44 h-8 text-xs font-medium bg-background"
+                      className="w-56 h-8 text-xs font-medium bg-background"
                       aria-label="Whisper model quality"
                     >
                       <SelectValue placeholder="Model tier" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="base" className="text-xs">
-                        Whisper Base (Fast • Accurate)
+                      <SelectItem value="large-v3-turbo" className="text-xs">
+                        Whisper Large-v3-Turbo (Cloud • Best)
+                      </SelectItem>
+                      <SelectItem value="large-v3" className="text-xs">
+                        Whisper Large-v3 (Max Accuracy)
                       </SelectItem>
                       <SelectItem value="small" className="text-xs">
-                        Whisper Small (High Accuracy)
+                        Whisper Small (Higher Local Accuracy)
+                      </SelectItem>
+                      <SelectItem value="medium" className="text-xs">
+                        Whisper Medium (Local Heavy / GPU)
+                      </SelectItem>
+                      <SelectItem value="base" className="text-xs">
+                        Whisper Base (Fast CPU Balanced)
                       </SelectItem>
                       <SelectItem value="tiny" className="text-xs">
-                        Whisper Tiny (Ultra-Fast 1h)
+                        Whisper Tiny (Ultra-Fast 1h Offline)
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -1238,7 +1312,11 @@ export default function RecordingPage() {
 
               <EditableTranscript
                 text={transcriptText}
-                onChange={setTranscriptText}
+                onChange={(val) => {
+                  transcriptEditedByUserRef.current = true;
+                  latestTranscriptRef.current = val;
+                  setTranscriptText(val);
+                }}
               />
 
               <div className="flex items-center justify-between gap-3">
