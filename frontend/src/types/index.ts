@@ -160,6 +160,7 @@ export interface EngineStatus {
   stt_engine: string;
   stt_model: string;
   stt_stream_model?: string;
+  stt_provider_order?: string[];
   local_model?: string;
   local_device?: string;
   cached_models?: string[];
@@ -168,11 +169,18 @@ export interface EngineStatus {
   cpu_threads?: number;
   model_loaded: boolean;
   groq_configured?: boolean;
-  groq_whisper_model?: string;
+  groq_key_count?: number;
+  groq_whisper_model?: string | null;
+  gemini_configured?: boolean;
+  gemini_key_count?: number;
+  gemini_model?: string | null;
+  provider_order?: string[];
+  fallback_chain?: string[];
   offline_ready?: boolean;
   ffmpeg_available?: boolean;
   extractor_engine?: string;
   ollama_available?: boolean;
+  ollama_model?: string | null;
   strict_no_suggestions?: boolean;
   offline_mode?: boolean;
 }
