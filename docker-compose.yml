@@ -72,7 +72,23 @@ services:
       - REDIS_URL=redis://redis:6379
       - SECRET_KEY=${SECRET_KEY:-dev_secret_key_change_in_production}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-dev_jwt_secret_change_in_production}
-      - GROQ_API_KEY=${GROQ_API_KEY}
+      - LLM_PROVIDER_ORDER=${LLM_PROVIDER_ORDER:-ollama,groq,gemini,deterministic}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://ollama:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2:3b}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_API_KEYS=${GROQ_API_KEYS:-}
+      - GROQ_MODEL=${GROQ_MODEL:-openai/gpt-oss-120b}
+      - GROQ_WHISPER_MODEL=${GROQ_WHISPER_MODEL:-whisper-large-v3}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_API_KEYS=${GEMINI_API_KEYS:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - STT_PROVIDER_ORDER=${STT_PROVIDER_ORDER:-local,groq,google}
+      - WHISPER_MODEL=${WHISPER_MODEL:-large-v3}
+      - WHISPER_AUTO_UPGRADE=${WHISPER_AUTO_UPGRADE:-true}
+      - WHISPER_DEVICE=${WHISPER_DEVICE:-auto}
+      - WHISPER_COMPUTE_TYPE=${WHISPER_COMPUTE_TYPE:-auto}
+      - WHISPER_CPU_THREADS=${WHISPER_CPU_THREADS:-0}
+      - WHISPER_LOCAL_ONLY=${WHISPER_LOCAL_ONLY:-false}
       - GOOGLE_APPLICATION_CREDENTIALS=/app/credentials/google-credentials.json
       - STORAGE_BACKEND=minio
       - MINIO_ENDPOINT=minio:9000
@@ -80,6 +96,8 @@ services:
       - MINIO_SECRET_KEY=${MINIO_PASSWORD:-minioadmin123}
       - MINIO_BUCKET=medinote
       - DEBUG=true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8000:8000"
     depends_on:
@@ -112,12 +130,29 @@ services:
       - medinote-network
     restart: unless-stopped
 
+  # Optional Local Ollama LLM Container (`docker compose --profile local-llm up -d`)
+  ollama:
+    image: ollama/ollama:latest
+    container_name: medinote-ollama
+    profiles:
+      - local-llm
+      - ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - medinote-network
+    restart: unless-stopped
+
 volumes:
   postgres_data:
     driver: local
   redis_data:
     driver: local
   minio_data:
+    driver: local
+  ollama_data:
     driver: local
 
 networks:
