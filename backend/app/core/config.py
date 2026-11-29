@@ -68,7 +68,12 @@ class Settings(BaseSettings):
     LLM_PROVIDER_ORDER: str = "ollama,groq,gemini,deterministic"
 
     # Open-Source Whisper Settings (local-first large-v3 for high-spec laptops; Groq Cloud backup)
-    STT_PROVIDER_ORDER: str = "local,groq,google"
+    STT_PROVIDER_ORDER: str = "sarvam,local,groq,google"
+    
+    # Sarvam AI Real-time STT
+    SARVAM_API_KEY: Optional[str] = None
+    SARVAM_MODEL: str = "saarunspeech:latest"
+    
     WHISPER_MODEL: str = "large-v3"  # tiny, base, small, medium, large, large-v3 (auto-adapts on low-RAM CPUs)
     WHISPER_AUTO_UPGRADE: bool = True  # Auto-tier between large-v3 (GPU/12GB+ RAM) and small/base on modest CPUs
     WHISPER_STREAM_MODEL: str = "tiny"  # ultra-fast model for low-latency CPU live streaming
