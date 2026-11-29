@@ -107,14 +107,23 @@ Return a JSON object with:
 Conversation:
 {transcript}"""
 
-PRESCRIPTION_PROMPT = """Extract STRICTLY ONLY the medications, tablets, syrups, injections, tests, and follow-up explicitly prescribed by the doctor in this transcript.
-CRITICAL: NEVER add, recommend, or suggest any medication or test that the doctor did not explicitly state! If none were stated, return an empty medications array [].
+PRESCRIPTION_PROMPT = """Extract STRICTLY EVERY medication, tablet, medicine, syrup, injection, capsule that the doctor mentions or prescribes in this transcript.
+CRITICAL RULES:
+- Extract EVERY medicine name you hear (Paracetamol, Cialis, Dolo, Crocin, Aspirin, etc.)
+- Include dosage like "500mg", "10mg", "one tablet", "two tablets"  
+- Extract frequency like "twice daily", "three times", "every 6 hours", "morning-evening"
+- Extract duration like "5 days", "one week", "until symptoms resolve"
+- If doctor says "take X" or "continue X" or "I'm giving you X" - that's a medication!
+- Never skip ANY medication mentioned - this is critical for patient safety!
 
 Return a JSON object with:
-- medications: array of {{name, type ("tablet"|"capsule"|"syrup"|"injection"|"topical"|"drops"|"inhaler"|"other"), dosage, frequency, times_per_day (integer or null), timing, relation_to_food ("before"|"after"|"with"|"empty_stomach"|"any"|null), duration_days (integer or null), special_instructions}}
-- injections: array of {{name, dosage, frequency, route ("IM"|"IV"|"SC"|null), duration}} or null
-- investigations: array of explicitly ordered test names or null
+- medications: array of {{name (required!), type ("tablet"|"capsule"|"syrup"|"injection"|"topical"|"drops"|"inhaler"|"other"), dosage, frequency, times_per_day (integer), timing ("morning"|"afternoon"|"evening"|"night"|"morning-evening"|"morning-afternoon-evening"|"all"), relation_to_food ("before"|"after"|"with"|"empty_stomach"|"any"), duration_days (integer), special_instructions}}
+- injections: array of {{name, dosage, frequency, route ("IM"|"IV"|"SC"), duration}} or null
+- investigations: array of test names or null  
 - follow_up: {{duration, date, notes}} or null
+
+EXAMPLE - If doctor says "Take Paracetamol 500mg twice daily for 3 days":
+{{"medications": [{{"name": "Paracetamol", "type": "tablet", "dosage": "500mg", "frequency": "twice daily", "times_per_day": 2, "duration_days": 3}}]}}
 
 Conversation:
 {transcript}"""
