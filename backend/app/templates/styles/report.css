@@ -641,6 +641,260 @@ body {
     color: #f6f5f0;
 }
 
+.slot-label-text {
+    margin-top: 3px;
+    font-size: 7.3pt;
+    font-weight: 700;
+    color: #1c4e41;
+    letter-spacing: 0.02em;
+}
+
+/* 4-Box Daily Tablet Schedule Grid */
+.daily-schedule-panel {
+    margin: 12px 0 14px 0;
+    padding: 11px 12px;
+    background: #f9f8f4;
+    border: 1px solid #dcd8cc;
+    border-radius: 8px;
+}
+
+.daily-schedule-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 9px;
+}
+
+.daily-schedule-title {
+    font-size: 8.2pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #1c4e41;
+}
+
+.daily-schedule-sub {
+    font-size: 7.5pt;
+    color: #5a5d55;
+}
+
+.daily-schedule-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 9px;
+}
+
+.schedule-slot-card {
+    background: #ffffff;
+    border: 1px solid #e0ddd4;
+    border-top: 3px solid #c9c4b6;
+    border-radius: 7px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.schedule-slot-card.has-meds.slot-morning {
+    border-top-color: #b54708;
+}
+
+.schedule-slot-card.has-meds.slot-afternoon {
+    border-top-color: #8c6d3f;
+}
+
+.schedule-slot-card.has-meds.slot-evening {
+    border-top-color: #3f6d61;
+}
+
+.schedule-slot-card.has-meds.slot-night {
+    border-color: #1c4e41;
+    border-top-width: 3px;
+    background: #f7faf8;
+}
+
+.schedule-slot-card.is-empty {
+    background: #faf9f6;
+}
+
+.schedule-slot-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 7px 10px 6px 10px;
+    border-bottom: 1px solid #ece9df;
+    background: #fdfcf9;
+}
+
+.schedule-slot-card.has-meds.slot-night .schedule-slot-head {
+    background: #1c4e41;
+    border-bottom-color: #154035;
+}
+
+.schedule-slot-title {
+    font-size: 8.4pt;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #181a17;
+}
+
+.schedule-slot-card.has-meds.slot-night .schedule-slot-title {
+    color: #f6f5f0;
+}
+
+.schedule-slot-sub {
+    font-size: 7pt;
+    color: #5a5d55;
+}
+
+.schedule-slot-card.has-meds.slot-night .schedule-slot-sub {
+    color: #d7e6e0;
+}
+
+.schedule-slot-count {
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 7pt;
+    font-weight: 700;
+    padding: 1.5px 7px;
+    border-radius: 999px;
+    background: #eef3f1;
+    color: #1c4e41;
+    white-space: nowrap;
+}
+
+.schedule-slot-card.is-empty .schedule-slot-count {
+    background: #efede6;
+    color: #7a7d74;
+}
+
+.schedule-slot-card.has-meds.slot-night .schedule-slot-count {
+    background: rgba(246, 245, 240, 0.2);
+    color: #ffffff;
+}
+
+.schedule-slot-body {
+    padding: 7px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.schedule-med-row {
+    padding-bottom: 5px;
+    border-bottom: 1px dashed #e6e3da;
+}
+
+.schedule-med-row:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+.schedule-med-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+}
+
+.schedule-med-name {
+    font-size: 8.9pt;
+    font-weight: 700;
+    color: #181a17;
+}
+
+.schedule-med-dose {
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 7.7pt;
+    font-weight: 700;
+    color: #1c4e41;
+    background: #eef5f2;
+    border: 1px solid #c7ddd4;
+    padding: 0.5px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+}
+
+.schedule-med-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 3px;
+}
+
+.schedule-med-tag,
+.schedule-med-meal,
+.schedule-med-dur {
+    font-size: 7pt;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    text-transform: capitalize;
+}
+
+.schedule-med-tag {
+    background: #f2efe7;
+    color: #4a4c44;
+}
+
+.schedule-med-meal {
+    background: #eef5f2;
+    color: #154035;
+}
+
+.schedule-med-dur {
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    background: #f6f5f0;
+    color: #2c2e29;
+}
+
+.schedule-med-note {
+    margin-top: 3px;
+    font-size: 7.6pt;
+    color: #4a4c44;
+    line-height: 1.35;
+}
+
+.schedule-empty-msg {
+    font-size: 8pt;
+    color: #7d8077;
+    font-style: italic;
+    padding: 3px 0;
+}
+
+.schedule-sos-strip {
+    margin-top: 8px;
+    padding: 7px 10px;
+    background: #ffffff;
+    border: 1px solid #dcd8cc;
+    border-left: 3px solid #8c6d3f;
+    border-radius: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 8pt;
+}
+
+.schedule-sos-label {
+    font-weight: 700;
+    color: #8c6d3f;
+    text-transform: uppercase;
+    font-size: 7.3pt;
+    letter-spacing: 0.04em;
+}
+
+.schedule-sos-chip {
+    background: #faf8f2;
+    border: 1px solid #e4decb;
+    padding: 1.5px 8px;
+    border-radius: 999px;
+    color: #181a17;
+    font-weight: 600;
+}
+
 .food-badge {
     display: inline-block;
     margin-top: 3px;
@@ -1086,6 +1340,10 @@ body {
     .diet-grid {
         grid-template-columns: repeat(2, 1fr);
     }
+
+    .daily-schedule-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 /* Print Styles */
@@ -1102,6 +1360,13 @@ body {
         border: none;
         border-radius: 0;
         box-shadow: none;
+    }
+
+    .daily-schedule-panel,
+    .schedule-slot-card,
+    .report-footer {
+        page-break-inside: avoid;
+        break-inside: avoid;
     }
 
     .no-print {
