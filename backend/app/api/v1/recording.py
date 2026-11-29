@@ -179,11 +179,17 @@ async def start_async_transcription(
         )
 
     job_id = str(uuid4())
-    chosen_model = _normalize_model_choice(model_size) or (
-        "large-v3-turbo"
-        if (settings.groq_api_keys_list and not getattr(settings, "WHISPER_LOCAL_ONLY", False))
-        else getattr(settings, "WHISPER_MODEL", "base")
-    )
+    chosen_model = _normalize_model_choice(model_size)
+    if not chosen_model:
+        stt_svc = get_stt_service(language)
+        if (
+            settings.groq_api_keys_list
+            and not getattr(settings, "WHISPER_LOCAL_ONLY", False)
+            and settings.stt_provider_order_list[0] == "groq"
+        ):
+            chosen_model = "large-v3-turbo"
+        else:
+            chosen_model = stt_svc.whisper_service.model_size
     job_state: dict[str, Any] = {
         "job_id": job_id,
         "doctor_id": str(current_user.id),

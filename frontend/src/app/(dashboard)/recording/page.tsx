@@ -151,7 +151,7 @@ export default function RecordingPage() {
     Array<{ id: string; report_number: string; report_type: string; status: string }>
   >([]);
   const [isTranscribingFile, setIsTranscribingFile] = useState(false);
-  const [uploadModelSize, setUploadModelSize] = useState<UploadModelTier>("small");
+  const [uploadModelSize, setUploadModelSize] = useState<UploadModelTier>("large-v3");
   const userSelectedUploadModelRef = useRef<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<{
     stage: string;
@@ -240,10 +240,22 @@ export default function RecordingPage() {
   });
 
   useEffect(() => {
-    if (!userSelectedUploadModelRef.current && engineStatus?.device === "cloud") {
+    if (userSelectedUploadModelRef.current || !engineStatus) return;
+    if (engineStatus.device === "cloud") {
       setUploadModelSize("large-v3-turbo");
+      return;
     }
-  }, [engineStatus?.device]);
+    const active = engineStatus.stt_model;
+    if (
+      active === "large-v3" ||
+      active === "medium" ||
+      active === "small" ||
+      active === "base" ||
+      active === "tiny"
+    ) {
+      setUploadModelSize(active);
+    }
+  }, [engineStatus]);
 
   const { data: preselectedPatient } = usePatient(preselectedPatientId || "");
   const { data: patientsData, isLoading: patientsLoading } = usePatients({
@@ -1243,20 +1255,20 @@ export default function RecordingPage() {
                       <SelectValue placeholder="Model tier" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="large-v3-turbo" className="text-xs">
-                        Whisper Large-v3-Turbo (Cloud • Best)
-                      </SelectItem>
                       <SelectItem value="large-v3" className="text-xs">
-                        Whisper Large-v3 (Max Accuracy)
+                        Whisper Large-v3 (Local • Max Accuracy)
                       </SelectItem>
-                      <SelectItem value="small" className="text-xs">
-                        Whisper Small (Higher Local Accuracy)
+                      <SelectItem value="large-v3-turbo" className="text-xs">
+                        Whisper Large-v3-Turbo (Cloud • Groq Backup)
                       </SelectItem>
                       <SelectItem value="medium" className="text-xs">
-                        Whisper Medium (Local Heavy / GPU)
+                        Whisper Medium (Local Balanced / GPU)
+                      </SelectItem>
+                      <SelectItem value="small" className="text-xs">
+                        Whisper Small (Local Fast CPU)
                       </SelectItem>
                       <SelectItem value="base" className="text-xs">
-                        Whisper Base (Fast CPU Balanced)
+                        Whisper Base (Light CPU)
                       </SelectItem>
                       <SelectItem value="tiny" className="text-xs">
                         Whisper Tiny (Ultra-Fast 1h Offline)

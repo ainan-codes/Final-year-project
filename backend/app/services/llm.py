@@ -2074,9 +2074,16 @@ class LLMService:
                             continue
 
                         err_txt = (resp.text or "")[:300]
-                        if resp.status_code in {401, 403}:
+                        err_low = err_txt.lower()
+                        if resp.status_code in {401, 402, 403} or (
+                            resp.status_code == 429
+                            and any(tok in err_low for tok in ("insufficient_quota", "credit", "billing", "expired"))
+                        ):
                             _UNAVAILABLE_GROQ_KEYS.add(api_key)
-                            logger.warning("Groq key rejected (HTTP %s); failing over to next key/provider", resp.status_code)
+                            logger.warning(
+                                "Groq key rejected/exhausted (HTTP %s); failing over to next key/provider",
+                                resp.status_code,
+                            )
                             break
                         if resp.status_code == 404 or "model_not_found" in err_txt.lower() or "does not exist" in err_txt.lower():
                             _UNAVAILABLE_GROQ_MODELS.add(cand_model)

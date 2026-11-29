@@ -674,6 +674,7 @@ async def test_1h_chunked_groq_whisper_falls_back_cleanly_to_local(monkeypatch: 
     from app.services.speech_to_text import get_stt_service
 
     monkeypatch.setattr(settings, "GROQ_API_KEY", "gsk_test_mock_key")
+    monkeypatch.setattr(settings, "STT_PROVIDER_ORDER", "groq,local")
     monkeypatch.setattr(settings, "WHISPER_LOCAL_ONLY", False)
 
     wav_src = (FIXTURES_DIR / "en_fever_rx.wav").read_bytes()
@@ -843,7 +844,7 @@ async def test_auto_detect_end_to_end_real_audio_multilingual_fixtures() -> None
 async def test_cloud_large_v3_turbo_status_pcm_commit_normalization_and_extraction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify higher-tier Groq Large-v3-Turbo routing, ISO language normalization, and multilingual parsing."""
+    """Verify local-first STT routing, optional Groq Large-v3-Turbo routing, ISO language normalization, and multilingual parsing."""
     import httpx
     from app.services.speech_to_text import (
         GroqWhisperService,
@@ -880,7 +881,7 @@ async def test_cloud_large_v3_turbo_status_pcm_commit_normalization_and_extracti
     assert p_ta_groq["symptoms"]["diagnosis"] == "Clinical Evaluation: Fever & Cough"
     assert [m["name"] for m in p_ta_groq["prescription"]["medications"]] == ["Paracetamol"]
 
-    # 2. Groq status + live PCM commit path + full-name language normalization
+    # 2. Local-first default + optional Groq Cloud primary routing
     monkeypatch.setattr(settings, "GROQ_API_KEY", "gsk_test_cloud_key")
     monkeypatch.setattr(settings, "WHISPER_LOCAL_ONLY", False)
 
@@ -914,12 +915,19 @@ async def test_cloud_large_v3_turbo_status_pcm_commit_normalization_and_extracti
 
     monkeypatch.setattr(httpx, "AsyncClient", _MockAsyncClient)
 
+    stt_local_first = get_stt_service("auto")
+    st_local = stt_local_first.get_status()
+    assert st_local["device"] != "cloud"
+    assert st_local["stt_provider_order"][0] == "local"
+    assert st_local["stt_model"] == st_local["local_model"]
+    assert st_local["groq_configured"] is True
+
+    monkeypatch.setattr(settings, "STT_PROVIDER_ORDER", "groq,local")
     stt = get_stt_service("auto")
     st = stt.get_status()
     assert st["stt_model"] == "large-v3-turbo"
     assert st["device"] == "cloud"
     assert st["local_model"] in {"tiny", "base", "small", "medium", "large-v3"}
-    assert stt.resolve_service("large-v3-turbo").model_size == "small"
 
     pcm_wave = (0.12 * np.sin(2.0 * np.pi * 240.0 * np.arange(16000) / 16000.0)).astype(np.float32)
     commit_res = await stt.transcribe_pcm_array(
@@ -1185,66 +1193,49 @@ async def test_security_headers_upload_extension_guard_and_ws_auth(
 
 
 @pytest.mark.asyncio
-async def test_cloud_large_v3_turbo_status_pcm_commit_normalization_and_extraction(
+async def test_local_first_large_v3_high_spec_and_groq_credit_expiry_failover(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify higher-tier Groq Large-v3-Turbo routing, ISO language normalization, and multilingual parsing."""
+    """Verify high-spec local large-v3, 8GB CPU auto-adaptation, and HTTP 402 Groq credit expiry failover."""
     import httpx
+    import app.services.llm as llm_mod
+    import app.services.speech_to_text as stt_mod
+    from app.services.llm import HybridClinicalLLMService
     from app.services.speech_to_text import (
-        GroqWhisperService,
+        OpenSourceWhisperService,
+        TranscriptResult,
         get_stt_service,
-        resolve_whisper_language,
     )
 
-    assert resolve_whisper_language("English") == "en"
-    assert resolve_whisper_language("Hindi") == "hi"
-    assert resolve_whisper_language("Malayalam") == "ml"
-
-    # 1. Extraction handles Devanagari-transliterated Hinglish, Malayalam, and Tamil transcripts accurately
-    p_hinglish_dev = parse_transcript_strict(
-        "डॉक्टर साहब तीन दिन से बुखार और खासी है। टेक टैबलेट डोलो 650 मिलिग्राम्स थ्री टाइम्स अडे आफ्टर फूड फूड फूर थ्री डेस।"
-    )
-    assert p_hinglish_dev["symptoms"]["diagnosis"] == "Clinical Evaluation: Fever & Cough"
-    meds_hd = p_hinglish_dev["prescription"]["medications"]
-    assert len(meds_hd) == 1
-    assert meds_hd[0]["name"] == "Dolo"
-    assert meds_hd[0]["dosage"] == "650 mg"
-    assert meds_hd[0]["times_per_day"] == 3
-    assert meds_hd[0]["relation_to_food"] == "after"
-    assert meds_hd[0]["duration_days"] == 3
-
-    p_ml_groq = parse_transcript_strict(
-        "രോഗീകു മൂനു ദീവസമായു പണേയു ചുമേയു ഉണ്ഡു. പാരസെട്ടമോള് ഗുളീക കത്യുക്കുക്."
-    )
-    assert p_ml_groq["symptoms"]["diagnosis"] == "Clinical Evaluation: Fever & Cough"
-    assert [m["name"] for m in p_ml_groq["prescription"]["medications"]] == ["Paracetamol"]
-
-    p_ta_groq = parse_transcript_strict(
-        "ரோகிக்கு மூனு திவசமாயி பனியும் சுமையும் உண்டு. பாரசெட்டமோல் குளிகக் கழிக்குகா."
-    )
-    assert p_ta_groq["symptoms"]["diagnosis"] == "Clinical Evaluation: Fever & Cough"
-    assert [m["name"] for m in p_ta_groq["prescription"]["medications"]] == ["Paracetamol"]
-
-    # 2. Groq status + live PCM commit path + full-name language normalization
-    monkeypatch.setattr(settings, "GROQ_API_KEY", "gsk_test_cloud_key")
+    monkeypatch.setattr(settings, "WHISPER_MODEL", "large-v3")
+    monkeypatch.setattr(settings, "WHISPER_AUTO_UPGRADE", True)
     monkeypatch.setattr(settings, "WHISPER_LOCAL_ONLY", False)
+    monkeypatch.setattr(stt_mod, "_list_cached_whisper_models", lambda: ["tiny", "base", "small"])
+    monkeypatch.setattr(stt_mod, "detect_device_and_compute_type", lambda: ("cpu", "int8"))
 
-    class _MockGroqResp:
-        status_code = 200
-        text = "ok"
+    # 1. High-spec >=11GB RAM laptop runs local Whisper large-v3 cleanly
+    monkeypatch.setattr(stt_mod, "_get_total_ram_gb", lambda: 16.0)
+    monkeypatch.setattr(stt_mod, "_resolve_cpu_threads", lambda: 8)
+    assert OpenSourceWhisperService("auto").model_size == "large-v3"
+    high_stt = get_stt_service("auto")
+    assert high_stt.get_status()["stt_model"] == "large-v3"
+    assert high_stt.resolve_service("large-v3-turbo").model_size == "large-v3"
 
-        def json(self) -> dict:
-            return {
-                "language": "English",
-                "duration": 2.0,
-                "segments": [
-                    {"text": "Namaste, Doctor.", "start": 0.0, "end": 0.8},
-                    {"text": "Mujhe teen din se bukhar aur khansi hai.", "start": 0.9, "end": 2.0},
-                ],
-                "text": "Namaste, Doctor. Mujhe teen din se bukhar aur khansi hai.",
-            }
+    # 2. Modest 8GB 4-thread CPU laptop auto-adapts cleanly without OOM
+    monkeypatch.setattr(stt_mod, "_get_total_ram_gb", lambda: 7.9)
+    monkeypatch.setattr(stt_mod, "_resolve_cpu_threads", lambda: 4)
+    low_svc = OpenSourceWhisperService("auto")
+    assert low_svc.model_size == "small"
+    assert get_stt_service("auto").resolve_service("large-v3-turbo").model_size == "small"
 
-    class _MockAsyncClient:
+    # 3. Groq credit exhaustion (HTTP 402) failover for STT & LLM -> Local Whisper & Ollama
+    expired_stt_key = "gsk_expired_stt_test_key"
+    expired_llm_key = "gsk_expired_llm_test_key"
+    monkeypatch.setattr(settings, "GROQ_API_KEY", expired_stt_key)
+    monkeypatch.setattr(settings, "GROQ_API_KEYS", "")
+    monkeypatch.setattr(settings, "STT_PROVIDER_ORDER", "groq,local")
+
+    class _ExpiredAsyncClient:
         def __init__(self, *args, **kwargs) -> None:
             pass
 
@@ -1254,33 +1245,76 @@ async def test_cloud_large_v3_turbo_status_pcm_commit_normalization_and_extracti
         async def __aexit__(self, exc_type, exc, tb):
             return False
 
-        async def post(self, url: str, headers=None, files=None, data=None):
-            return _MockGroqResp()
+        async def post(self, url: str, headers=None, files=None, data=None, json=None):
+            if "/api/chat" in url:
+                class _OllamaOk:
+                    status_code = 200
+                    text = "ok"
 
-    monkeypatch.setattr(httpx, "AsyncClient", _MockAsyncClient)
+                    def json(self):
+                        return {
+                            "message": {
+                                "content": (
+                                    '{"patient_details": {}, "vitals": {"temperature": 101.0}, '
+                                    '"symptoms": {"chief_complaint": "Fever", "symptoms": [{"description": "Fever"}], '
+                                    '"diagnosis": "Viral Fever"}, '
+                                    '"prescription": {"medications": [{"name": "Paracetamol", "dosage": "500 mg", '
+                                    '"frequency": "twice daily", "duration": "3 days"}]}, '
+                                    '"diet_plan": {}, "care_instructions": {}}'
+                                )
+                            }
+                        }
 
-    stt = get_stt_service("auto")
-    st = stt.get_status()
-    assert st["stt_model"] == "large-v3-turbo"
-    assert st["device"] == "cloud"
-    assert st["local_model"] in {"tiny", "base", "small", "medium", "large-v3"}
-    assert stt.resolve_service("large-v3-turbo").model_size == "small"
+                return _OllamaOk()
 
-    pcm_wave = (0.12 * np.sin(2.0 * np.pi * 240.0 * np.arange(16000) / 16000.0)).astype(np.float32)
-    commit_res = await stt.transcribe_pcm_array(
-        pcm_wave, language="auto", is_final=True, streaming=False
-    )
-    assert commit_res.engine == "groq-whisper-large-v3-turbo"
-    assert commit_res.device == "cloud"
-    assert commit_res.language == "en"
-    assert commit_res.detected_languages == ["en", "hi"]
-    assert "English" not in commit_res.detected_languages
+            class _Resp:
+                status_code = 402
+                text = '{"error": {"message": "Free credits expired", "code": "insufficient_quota"}}'
 
-    # Verify GroqWhisperService normalized language directly too
-    groq_only = GroqWhisperService("auto")
-    direct_res = await groq_only.transcribe_audio(b"RIFFdummy", language="auto", model_size="large-v3")
-    assert direct_res.engine == "groq-whisper-large-v3"
-    assert direct_res.language == "en"
+                def json(self):
+                    return {}
+
+            return _Resp()
+
+    monkeypatch.setattr(httpx, "AsyncClient", _ExpiredAsyncClient)
+
+    try:
+        stt = get_stt_service("en")
+
+        async def _fake_local_transcribe(*args, **kwargs):
+            return TranscriptResult(
+                text="Patient has fever 101F, take Paracetamol 500mg twice daily",
+                is_final=True,
+                confidence=0.92,
+                language="en",
+                engine="faster-whisper-large-v3",
+                device="cpu/int8",
+            )
+
+        monkeypatch.setattr(stt.whisper_service, "transcribe_audio", _fake_local_transcribe)
+        fallback_res = await stt.transcribe_audio(b"RIFFdummywav", language="en")
+        assert fallback_res.engine == "faster-whisper-large-v3"
+        assert "Paracetamol" in fallback_res.text
+        assert expired_stt_key in stt_mod._UNAVAILABLE_GROQ_STT_KEYS
+        assert stt.get_status()["groq_configured"] is False
+        assert stt.get_status()["device"] == "cpu"
+
+        monkeypatch.setattr(settings, "GROQ_API_KEY", expired_llm_key)
+        monkeypatch.setattr(settings, "OLLAMA_BASE_URL", "http://localhost:11434")
+        monkeypatch.setattr(settings, "LLM_PROVIDER_ORDER", "groq,ollama,deterministic")
+
+        async def _ok_ollama(timeout: float = 0.25):
+            return True, "llama3.2:3b"
+
+        monkeypatch.setattr(llm_mod, "_probe_ollama_async", _ok_ollama)
+        hybrid = HybridClinicalLLMService()
+        bundle = await hybrid.extract_clinical_bundle("Patient has fever 101F, take Paracetamol 500mg twice daily.")
+        assert expired_llm_key in llm_mod._UNAVAILABLE_GROQ_KEYS
+        assert hybrid.last_provider_used == "ollama-llama3.2:3b"
+        assert [m["name"] for m in bundle["prescription"]["medications"]] == ["Paracetamol"]
+    finally:
+        stt_mod._UNAVAILABLE_GROQ_STT_KEYS.discard(expired_stt_key)
+        llm_mod._UNAVAILABLE_GROQ_KEYS.discard(expired_llm_key)
 
 
 

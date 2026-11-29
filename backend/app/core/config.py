@@ -67,12 +67,13 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str = "llama3.2:3b"
     LLM_PROVIDER_ORDER: str = "ollama,groq,gemini,deterministic"
 
-    # Open-Source Whisper Settings
-    WHISPER_MODEL: str = "base"  # tiny, base, small, medium, large, large-v3 (auto-upgrades on stronger hardware)
-    WHISPER_AUTO_UPGRADE: bool = True  # Upgrade default 'base' to 'small'/'medium' on CUDA GPU / high-core CPU
+    # Open-Source Whisper Settings (local-first large-v3 for high-spec laptops; Groq Cloud backup)
+    STT_PROVIDER_ORDER: str = "local,groq,google"
+    WHISPER_MODEL: str = "large-v3"  # tiny, base, small, medium, large, large-v3 (auto-adapts on low-RAM CPUs)
+    WHISPER_AUTO_UPGRADE: bool = True  # Auto-tier between large-v3 (GPU/12GB+ RAM) and small/base on modest CPUs
     WHISPER_STREAM_MODEL: str = "tiny"  # ultra-fast model for low-latency CPU live streaming
     WHISPER_DEVICE: str = "auto"  # auto, cuda, cpu
-    WHISPER_COMPUTE_TYPE: str = "int8"  # auto, float16, int8, int8_float32
+    WHISPER_COMPUTE_TYPE: str = "auto"  # auto, float16, int8, int8_float32
     WHISPER_LANGUAGE: Optional[str] = None  # None for auto-detect or en, hi, ta, etc.
     WHISPER_BEAM_SIZE: int = 1
     WHISPER_VAD_FILTER: bool = True
@@ -148,6 +149,20 @@ class Settings(BaseSettings):
             if name in allowed and name not in out:
                 out.append(name)
         for req in ("ollama", "groq", "gemini", "deterministic"):
+            if req not in out:
+                out.append(req)
+        return out
+
+    @property
+    def stt_provider_order_list(self) -> list[str]:
+        """Ordered STT fallback cascade (defaults to local Whisper -> Groq Cloud -> Google)."""
+        allowed = {"local", "groq", "google"}
+        out: list[str] = []
+        for raw in (self.STT_PROVIDER_ORDER or "").split(","):
+            name = raw.strip().lower()
+            if name in allowed and name not in out:
+                out.append(name)
+        for req in ("local", "groq", "google"):
             if req not in out:
                 out.append(req)
         return out

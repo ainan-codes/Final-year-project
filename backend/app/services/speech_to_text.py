@@ -116,7 +116,8 @@ def detect_device_and_compute_type() -> tuple[str, str]:
         if hasattr(ctranslate2, "get_cuda_device_count") and ctranslate2.get_cuda_device_count() > 0:
             supported = ctranslate2.get_supported_compute_types("cuda")
             if "float16" in supported or "int8_float16" in supported:
-                _HARDWARE_DEVICE_CACHE = ("cuda", "float16")
+                chosen_compute = "float16" if "float16" in supported else "int8_float16"
+                _HARDWARE_DEVICE_CACHE = ("cuda", chosen_compute)
                 return _HARDWARE_DEVICE_CACHE
         else:
             _HARDWARE_DEVICE_CACHE = ("cpu", "int8")
@@ -149,6 +150,39 @@ def _list_cached_whisper_models() -> list[str]:
             if snapshots.exists() and any(snapshots.iterdir()):
                 found.append(entry.name.replace("models--Systran--faster-whisper-", ""))
     return sorted(found)
+
+
+def _get_total_ram_gb() -> float:
+    """Return total physical system RAM in GiB (0.0 if unknown)."""
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(stat)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                return round(stat.ullTotalPhys / (1024.0 ** 3), 2)
+        if hasattr(os, "sysconf"):
+            pages = os.sysconf("SC_PHYS_PAGES")
+            page_size = os.sysconf("SC_PAGE_SIZE")
+            if pages > 0 and page_size > 0:
+                return round((pages * page_size) / (1024.0 ** 3), 2)
+    except Exception:
+        pass
+    return 0.0
 
 
 def pcm16_to_wav_bytes(pcm_bytes: bytes, sample_rate: int = 16000, channels: int = 1) -> bytes:
@@ -783,19 +817,41 @@ class OpenSourceWhisperService:
         self.language = WHISPER_LANGUAGE_MAPPING.get(language, language or "en")
         self.device, self.compute_type = detect_device_and_compute_type()
         self.cpu_threads = _resolve_cpu_threads()
-        requested_model = model_size or getattr(settings, "WHISPER_MODEL", "base")
-        if model_size is None and requested_model == "base" and getattr(settings, "WHISPER_AUTO_UPGRADE", True):
-            if self.device == "cuda":
-                requested_model = "medium"
-            elif self.cpu_threads >= 8:
-                requested_model = "small"
+        total_ram_gb = _get_total_ram_gb()
         cached = _list_cached_whisper_models()
-        # In offline setups, prefer cached model automatically if requested model is missing locally
+        auto_upgrade = bool(getattr(settings, "WHISPER_AUTO_UPGRADE", True))
+
+        requested_model = model_size or getattr(settings, "WHISPER_MODEL", "large-v3")
+        if requested_model in {"large", "large-v3-turbo", "whisper-large-v3-turbo", "turbo"}:
+            requested_model = "large-v3"
+
+        if model_size is None and auto_upgrade:
+            if requested_model == "large-v3":
+                # Use local large-v3 on CUDA GPUs, >=11GB RAM high-spec laptops, high-core CPUs (unknown RAM), or when cached.
+                # Auto-step down on <=8GB CPU-only machines so local inference stays responsive.
+                high_spec_cpu = self.device == "cpu" and (
+                    total_ram_gb >= 11.0 or (total_ram_gb == 0.0 and self.cpu_threads >= 8)
+                )
+                if self.device != "cuda" and not high_spec_cpu and "large-v3" not in cached:
+                    requested_model = (
+                        "small"
+                        if ("small" in cached or self.cpu_threads >= 6)
+                        else ("base" if "base" in cached else "small")
+                    )
+            elif requested_model == "base":
+                if self.device == "cuda" or (total_ram_gb >= 11.0 and self.cpu_threads >= 8):
+                    requested_model = "large-v3"
+                elif self.cpu_threads >= 8:
+                    requested_model = "small"
+
+        # In offline-only mode, use the highest-tier model actually cached locally if target isn't present
         if requested_model not in cached and cached and getattr(settings, "WHISPER_LOCAL_ONLY", False):
-            requested_model = (
-                "medium" if (self.device == "cuda" and "medium" in cached)
-                else ("small" if "small" in cached else ("base" if "base" in cached else cached[0]))
-            )
+            for cand in ("large-v3", "medium", "small", "base", "tiny"):
+                if cand in cached and (self.device == "cuda" or cand != "medium" or "small" not in cached):
+                    requested_model = cand
+                    break
+            else:
+                requested_model = cached[0]
         self.model_size = requested_model
 
     def is_model_loaded(self) -> bool:
@@ -1333,7 +1389,7 @@ class OpenSourceWhisperService:
                 latency_ms=0,
             )
 
-        audio_f32, _ = decode_audio_bytes_to_float32(audio_data, allow_raw_pcm=False)
+        audio_f32, duration = decode_audio_bytes_to_float32(audio_data, allow_raw_pcm=False)
         if audio_f32.size == 0:
             # Retry temp-file decode only for recognized container formats (never random text/binary noise)
             is_known_container = (
@@ -1358,13 +1414,16 @@ class OpenSourceWhisperService:
                 latency_ms=0,
             )
 
-        return await self.transcribe_pcm_array(
+        res = await self.transcribe_pcm_array(
             audio_f32,
             language=language,
             beam_size=beam_size,
             is_final=True,
             progress_callback=progress_callback,
         )
+        if progress_callback and duration > 0:
+            progress_callback(round(duration, 2), round(duration, 2), "")
+        return res
 
     async def transcribe_audio_file(
         self,
@@ -1389,13 +1448,16 @@ class OpenSourceWhisperService:
             )
         if progress_callback and duration > 0:
             progress_callback(min(duration * 0.05, 5.0), duration, "")
-        return await self.transcribe_pcm_array(
+        res = await self.transcribe_pcm_array(
             audio_f32,
             language=language,
             beam_size=beam_size,
             is_final=True,
             progress_callback=progress_callback,
         )
+        if progress_callback and duration > 0:
+            progress_callback(round(duration, 2), round(duration, 2), "")
+        return res
 
     async def _transcribe_faster_whisper(
         self,
@@ -1509,6 +1571,10 @@ class OpenSourceWhisperService:
                 yield result
 
 
+_UNAVAILABLE_GROQ_STT_KEYS: set[str] = set()
+_CLOUD_MODEL_ALIASES = {"large-v3-turbo", "whisper-large-v3-turbo", "turbo", "cloud"}
+
+
 class GroqWhisperService:
     """Optional cloud Groq Whisper service when GROQ_API_KEY is configured."""
 
@@ -1531,9 +1597,9 @@ class GroqWhisperService:
         lang: Optional[str],
         raw_lang: str,
     ) -> dict[str, Any]:
-        keys = list(settings.groq_api_keys_list)
+        keys = [k for k in settings.groq_api_keys_list if k not in _UNAVAILABLE_GROQ_STT_KEYS]
         if not keys:
-            raise ValueError("GROQ_API_KEY not configured")
+            raise ValueError("GROQ_API_KEY not configured or credits exhausted")
 
         import httpx
 
@@ -1559,8 +1625,17 @@ class GroqWhisperService:
                 )
                 if resp.status_code == 200:
                     return resp.json()
-                last_err = f"Groq Whisper HTTP {resp.status_code}: {resp.text[:250]}"
-                if resp.status_code in {401, 403, 429, 500, 502, 503}:
+                err_txt = (resp.text or "")[:250]
+                last_err = f"Groq Whisper HTTP {resp.status_code}: {err_txt}"
+                err_low = err_txt.lower()
+                if resp.status_code in {401, 402, 403} or (
+                    resp.status_code == 429
+                    and any(tok in err_low for tok in ("insufficient_quota", "credit", "billing", "expired"))
+                ):
+                    _UNAVAILABLE_GROQ_STT_KEYS.add(api_key)
+                    logger.warning("Groq Whisper key unavailable/exhausted (%s); failing over", last_err)
+                    continue
+                if resp.status_code in {429, 500, 502, 503}:
                     logger.warning("Groq Whisper key/attempt failed (%s); rotating if backup key available", last_err)
                     continue
                 raise RuntimeError(last_err)
@@ -1739,13 +1814,19 @@ class UnifiedSpeechToTextService:
     def __init__(self, language: str = "en"):
         self.language = language
         self.whisper_service = OpenSourceWhisperService(language)
-        # On CPU, stream live partial transcripts using the ultra-fast tiny model (0.33-0.37x RTF)
-        # unless a CUDA GPU is active.
-        stream_model = (
-            getattr(settings, "WHISPER_STREAM_MODEL", "tiny")
-            if self.whisper_service.device == "cpu"
-            else self.whisper_service.model_size
-        )
+        # Stream live drafts with large-v3 on CUDA, small on high-spec CPUs (>=11GB RAM & 8+ threads), else ultra-fast tiny.
+        total_ram_gb = _get_total_ram_gb()
+        configured_stream = getattr(settings, "WHISPER_STREAM_MODEL", "tiny")
+        if self.whisper_service.device == "cuda":
+            stream_model = self.whisper_service.model_size
+        elif (
+            configured_stream == "tiny"
+            and self.whisper_service.cpu_threads >= 8
+            and total_ram_gb >= 11.0
+        ):
+            stream_model = "small"
+        else:
+            stream_model = configured_stream
         self.stream_whisper_service = OpenSourceWhisperService(
             language,
             model_size=stream_model,
@@ -1755,20 +1836,38 @@ class UnifiedSpeechToTextService:
             GoogleSpeechService(language) if settings.GOOGLE_APPLICATION_CREDENTIALS else None
         )
 
+    def _has_active_groq(self) -> bool:
+        if not self.groq_service or getattr(settings, "WHISPER_LOCAL_ONLY", False):
+            return False
+        return any(k not in _UNAVAILABLE_GROQ_STT_KEYS for k in settings.groq_api_keys_list)
+
+    def _resolve_stt_cascade(self, model_size: Optional[str] = None) -> list[str]:
+        order = list(settings.stt_provider_order_list)
+        clean_m = (model_size or "").strip().lower()
+        if clean_m in _CLOUD_MODEL_ALIASES and self._has_active_groq():
+            return ["groq"] + [p for p in order if p != "groq"]
+        return order
+
     def get_status(self) -> dict[str, Any]:
         """Return honest runtime capabilities for the active machine."""
         cached_models = _list_cached_whisper_models()
-        use_cloud = bool(self.groq_service) and not getattr(settings, "WHISPER_LOCAL_ONLY", False)
+        provider_order = settings.stt_provider_order_list
+        groq_ready = self._has_active_groq()
+        cloud_primary = groq_ready and provider_order[0] == "groq"
         cloud_model = getattr(settings, "GROQ_WHISPER_MODEL", "whisper-large-v3") or "whisper-large-v3"
-        active_stt_model = "large-v3-turbo" if use_cloud else self.whisper_service.model_size
+        active_stt_model = "large-v3-turbo" if cloud_primary else self.whisper_service.model_size
         active_stt_engine = (
-            "groq-whisper-large-v3-turbo" if use_cloud else f"faster-whisper-{self.whisper_service.model_size}"
+            "groq-whisper-large-v3-turbo"
+            if cloud_primary
+            else f"faster-whisper-{self.whisper_service.model_size}"
         )
-        active_device = "cloud" if use_cloud else self.whisper_service.device
+        active_device = "cloud" if cloud_primary else self.whisper_service.device
+        active_groq_keys = [k for k in settings.groq_api_keys_list if k not in _UNAVAILABLE_GROQ_STT_KEYS]
         return {
             "stt_engine": active_stt_engine,
             "stt_model": active_stt_model,
             "stt_stream_model": self.stream_whisper_service.model_size,
+            "stt_provider_order": provider_order,
             "local_model": self.whisper_service.model_size,
             "local_device": self.whisper_service.device,
             "cached_models": cached_models,
@@ -1776,13 +1875,13 @@ class UnifiedSpeechToTextService:
             "compute_type": self.whisper_service.compute_type,
             "cpu_threads": self.whisper_service.cpu_threads,
             "model_loaded": (
-                use_cloud
+                cloud_primary
                 or self.whisper_service.is_model_loaded()
                 or self.stream_whisper_service.is_model_loaded()
             ),
-            "groq_configured": bool(settings.groq_api_keys_list),
-            "groq_key_count": len(settings.groq_api_keys_list),
-            "groq_whisper_model": cloud_model if use_cloud else None,
+            "groq_configured": groq_ready,
+            "groq_key_count": len(active_groq_keys) if groq_ready else 0,
+            "groq_whisper_model": cloud_model if groq_ready else None,
             "google_speech_configured": bool(settings.GOOGLE_APPLICATION_CREDENTIALS),
             "offline_ready": len(cached_models) > 0,
             "ffmpeg_available": bool(shutil.which("ffmpeg")),
@@ -1797,28 +1896,44 @@ class UnifiedSpeechToTextService:
         is_final: bool = True,
         streaming: bool = True,
     ) -> TranscriptResult:
-        """Fast PCM transcription: local tiny for interim drafts, Groq Large-v3 / local Whisper on commits."""
-        if (
-            is_final
-            and not streaming
-            and self.groq_service
-            and not getattr(settings, "WHISPER_LOCAL_ONLY", False)
-            and audio_f32.size >= 4800
-            and compute_rms(audio_f32) >= 0.003
-        ):
-            try:
-                denoised = _denoise_audio_float32(audio_f32)
-                pcm16 = (np.clip(denoised, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
-                wav_bytes = pcm16_to_wav_bytes(pcm16, sample_rate=16000, channels=1)
-                res = await self.groq_service.transcribe_audio(wav_bytes, language)
-                res.text = normalize_clinical_speech_terms(res.text)
-                if res.text:
-                    return res
-            except Exception as exc:
-                logger.warning("Live commit Groq Whisper failed, using local Whisper: %s", exc)
+        """Fast PCM transcription: local stream drafts, local primary / Groq Whisper backup on commits."""
+        if streaming or not is_final:
+            return await self.stream_whisper_service.transcribe_pcm_array(
+                audio_f32,
+                language=language,
+                beam_size=beam_size,
+                is_final=is_final,
+            )
 
-        target_service = self.stream_whisper_service if streaming else self.whisper_service
-        return await target_service.transcribe_pcm_array(
+        has_speech = audio_f32.size >= 4800 and compute_rms(audio_f32) >= 0.003
+        last_result: Optional[TranscriptResult] = None
+        for provider in self._resolve_stt_cascade():
+            if provider == "local":
+                res = await self.whisper_service.transcribe_pcm_array(
+                    audio_f32,
+                    language=language,
+                    beam_size=beam_size,
+                    is_final=is_final,
+                )
+                res.text = normalize_clinical_speech_terms(res.text)
+                if res.text or not has_speech:
+                    return res
+                last_result = res
+            elif provider == "groq" and self._has_active_groq() and has_speech:
+                try:
+                    denoised = _denoise_audio_float32(audio_f32)
+                    pcm16 = (np.clip(denoised, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+                    wav_bytes = pcm16_to_wav_bytes(pcm16, sample_rate=16000, channels=1)
+                    res = await self.groq_service.transcribe_audio(wav_bytes, language)
+                    res.text = normalize_clinical_speech_terms(res.text)
+                    if res.text:
+                        return res
+                except Exception as exc:
+                    logger.warning("Live commit Groq Whisper failed, failing over cleanly: %s", exc)
+
+        if last_result is not None:
+            return last_result
+        return await self.whisper_service.transcribe_pcm_array(
             audio_f32,
             language=language,
             beam_size=beam_size,
@@ -1828,8 +1943,13 @@ class UnifiedSpeechToTextService:
     def resolve_service(self, model_size: Optional[str] = None) -> OpenSourceWhisperService:
         """Select requested Whisper model tier (tiny/base/small/medium/large-v3) or configured primary model."""
         clean_size = (model_size or "").strip().lower()
-        if clean_size in {"large-v3-turbo", "whisper-large-v3-turbo", "turbo"}:
-            clean_size = "small"
+        if clean_size in _CLOUD_MODEL_ALIASES:
+            total_ram_gb = _get_total_ram_gb()
+            cached = _list_cached_whisper_models()
+            if self.whisper_service.device == "cuda" or "large-v3" in cached or total_ram_gb >= 11.0:
+                clean_size = "large-v3"
+            else:
+                clean_size = "small"
         allowed_models = {"tiny", "base", "small", "medium", "large-v3"}
         if clean_size in allowed_models and clean_size != self.whisper_service.model_size:
             return OpenSourceWhisperService(self.language, model_size=clean_size)
@@ -1842,31 +1962,62 @@ class UnifiedSpeechToTextService:
         model_size: Optional[str] = None,
         progress_callback: Optional[Callable[[float, float, str], None]] = None,
     ) -> TranscriptResult:
-        """Transcribe audio: try optional Groq Whisper first (<=24MB), else offline batched faster-whisper."""
-        if self.groq_service and not getattr(settings, "WHISPER_LOCAL_ONLY", False) and len(audio_data) <= 24 * 1024 * 1024:
-            try:
-                clean_m = (model_size or "").strip().lower()
-                if clean_m in {"large-v3", "large-v3-turbo", "whisper-large-v3-turbo", "turbo"}:
-                    res = await self.groq_service.transcribe_audio(audio_data, language, model_size=clean_m)
-                else:
-                    res = await self.groq_service.transcribe_audio(audio_data, language)
-                res.text = normalize_clinical_speech_terms(res.text)
-                return res
-            except Exception as exc:
-                logger.warning("Cloud Groq Whisper failed, using local Whisper: %s", exc)
+        """Transcribe audio following STT_PROVIDER_ORDER (local Whisper -> Groq Cloud -> Google Speech)."""
+        clean_m = (model_size or "").strip().lower()
+        last_result: Optional[TranscriptResult] = None
+        for provider in self._resolve_stt_cascade(model_size):
+            if provider == "local":
+                target = self.resolve_service(model_size)
+                result = await target.transcribe_audio(
+                    audio_data,
+                    language,
+                    progress_callback=progress_callback,
+                )
+                if result.text or not audio_data:
+                    return result
+                last_result = result
+            elif (
+                provider == "groq"
+                and self._has_active_groq()
+                and audio_data
+                and len(audio_data) <= 24 * 1024 * 1024
+            ):
+                try:
+                    groq_model = (
+                        clean_m
+                        if clean_m in {"large-v3", "large-v3-turbo", "whisper-large-v3-turbo", "turbo"}
+                        else None
+                    )
+                    res = await self.groq_service.transcribe_audio(
+                        audio_data,
+                        language,
+                        model_size=groq_model,
+                    )
+                    res.text = normalize_clinical_speech_terms(res.text)
+                    if res.text:
+                        return res
+                except Exception as exc:
+                    logger.warning("Cloud Groq Whisper failed, failing over to next STT provider: %s", exc)
+            elif (
+                provider == "google"
+                and self.google_service
+                and audio_data
+                and len(audio_data) <= 10 * 1024 * 1024
+            ):
+                try:
+                    res = await self.google_service.transcribe_audio(audio_data, language)
+                    if res.text:
+                        return res
+                except Exception as exc:
+                    logger.warning("Google Speech failed: %s", exc)
 
-        target = self.resolve_service(model_size)
-        result = await target.transcribe_audio(audio_data, language, progress_callback=progress_callback)
-        if result.text or not audio_data:
-            return result
-
-        if self.google_service and len(audio_data) <= 10 * 1024 * 1024:
-            try:
-                return await self.google_service.transcribe_audio(audio_data, language)
-            except Exception as exc:
-                logger.warning("Google Speech failed: %s", exc)
-
-        return result
+        if last_result is not None:
+            return last_result
+        return await self.resolve_service(model_size).transcribe_audio(
+            audio_data,
+            language,
+            progress_callback=progress_callback,
+        )
 
     def _detect_spoken_language_hint(
         self,
@@ -1910,6 +2061,102 @@ class UnifiedSpeechToTextService:
             pass
         return requested_lang
 
+    async def _transcribe_audio_file_groq_chunked(
+        self,
+        path: Path,
+        local_target: OpenSourceWhisperService,
+        language: Optional[str] = None,
+        requested_model: str = "",
+        progress_callback: Optional[Callable[[float, float, str], None]] = None,
+    ) -> Optional[TranscriptResult]:
+        """Chunked 1-hour+ Groq Whisper transcription with seamless local per-chunk failover."""
+        started = time.perf_counter()
+        loop = asyncio.get_running_loop()
+        audio_f32, duration = await loop.run_in_executor(None, decode_audio_file_to_float32, path)
+        if audio_f32.size == 0:
+            return None
+
+        eff_lang = await loop.run_in_executor(
+            None, self._detect_spoken_language_hint, audio_f32, language or self.language
+        )
+        # 480s (~15MB WAV) per chunk stays safely under Groq's 25MB limit across 1h+ consultations
+        chunk_samples = 480 * 16000
+        all_segments: list[dict[str, Any]] = []
+        text_parts: list[str] = []
+        detected_langs: list[str] = []
+        engines_used: list[str] = []
+        total_samples = int(audio_f32.size)
+        groq_model = (
+            requested_model
+            if requested_model in {"large-v3", "large-v3-turbo", "whisper-large-v3-turbo", "turbo"}
+            else None
+        )
+
+        for start_idx in range(0, total_samples, chunk_samples):
+            end_idx = min(total_samples, start_idx + chunk_samples)
+            chunk_offset_sec = round(start_idx / 16000.0, 2)
+            processed_sec = min(duration, round(end_idx / 16000.0, 2))
+            chunk_raw = audio_f32[start_idx:end_idx]
+
+            if compute_rms(chunk_raw) < 0.003:
+                if progress_callback:
+                    progress_callback(processed_sec, duration, "")
+                continue
+
+            denoised = _denoise_audio_float32(chunk_raw)
+            res: Optional[TranscriptResult] = None
+            if self._has_active_groq():
+                chunk_pcm16 = (np.clip(denoised, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+                chunk_wav = pcm16_to_wav_bytes(chunk_pcm16, sample_rate=16000, channels=1)
+                try:
+                    res = await self.groq_service.transcribe_audio(
+                        chunk_wav, eff_lang, model_size=groq_model
+                    )
+                    engines_used.append(res.engine)
+                except Exception as exc:
+                    logger.warning(
+                        "Cloud Groq Whisper chunk failed at %.1fs, falling back to local Whisper: %s",
+                        chunk_offset_sec,
+                        exc,
+                    )
+                    res = None
+
+            if res is None:
+                res = await local_target.transcribe_pcm_array(
+                    denoised,
+                    language=eff_lang,
+                    is_final=True,
+                )
+                engines_used.append(res.engine)
+
+            if res and res.text:
+                text_parts.append(res.text)
+                for seg in res.segments or []:
+                    seg_copy = dict(seg)
+                    seg_copy["start"] = round(chunk_offset_sec + float(seg.get("start", 0.0)), 2)
+                    seg_copy["end"] = round(chunk_offset_sec + float(seg.get("end", 0.0)), 2)
+                    all_segments.append(seg_copy)
+                for dl in res.detected_languages or ([] if not res.language else [res.language]):
+                    if dl and dl not in {"auto", "hinglish"} and dl not in detected_langs:
+                        detected_langs.append(dl)
+            if progress_callback:
+                progress_callback(processed_sec, duration, (res.text if res else ""))
+
+        final_text = normalize_clinical_speech_terms(" ".join(text_parts).strip())
+        primary_engine = engines_used[0] if engines_used else "groq-whisper-large-v3"
+        return TranscriptResult(
+            text=final_text,
+            is_final=True,
+            confidence=0.95 if all_segments else (0.9 if final_text else 0.0),
+            language=detected_langs[0] if detected_langs else (resolve_whisper_language(eff_lang) or eff_lang),
+            detected_languages=detected_langs,
+            segments=all_segments,
+            duration_seconds=round(duration, 2),
+            engine=primary_engine,
+            device="cloud" if primary_engine.startswith("groq-") else local_target.device,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
+
     async def transcribe_audio_file(
         self,
         file_path: str | Path,
@@ -1917,80 +2164,38 @@ class UnifiedSpeechToTextService:
         model_size: Optional[str] = None,
         progress_callback: Optional[Callable[[float, float, str], None]] = None,
     ) -> TranscriptResult:
-        """Stream-decode, denoise, and transcribe a disk audio file cleanly (supports 1-hour+ via chunked Groq + local fallback)."""
+        """Stream-decode, denoise, and transcribe disk audio files via local-first cascade + Groq backup."""
         path = Path(file_path)
         local_target = self.resolve_service(model_size)
-        if self.groq_service and not getattr(settings, "WHISPER_LOCAL_ONLY", False) and path.exists() and path.stat().st_size > 0:
-            started = time.perf_counter()
-            loop = asyncio.get_running_loop()
-            audio_f32, duration = await loop.run_in_executor(None, decode_audio_file_to_float32, path)
-            if audio_f32.size > 0:
-                eff_lang = await loop.run_in_executor(
-                    None, self._detect_spoken_language_hint, audio_f32, language or self.language
+        clean_m = (model_size or "").strip().lower()
+        last_result: Optional[TranscriptResult] = None
+
+        for provider in self._resolve_stt_cascade(model_size):
+            if provider == "local":
+                result = await local_target.transcribe_audio_file(
+                    path,
+                    language=language,
+                    progress_callback=progress_callback,
                 )
-                # 480s (~15MB WAV) per chunk stays safely under Groq's 25MB limit across 1h+ consultations
-                chunk_samples = 480 * 16000
-                all_segments: list[dict[str, Any]] = []
-                text_parts: list[str] = []
-                detected_langs: list[str] = []
-                engines_used: list[str] = []
-                total_samples = int(audio_f32.size)
+                if result.text or not path.exists() or path.stat().st_size == 0:
+                    return result
+                last_result = result
+            elif provider == "groq" and self._has_active_groq() and path.exists() and path.stat().st_size > 0:
+                try:
+                    res = await self._transcribe_audio_file_groq_chunked(
+                        path=path,
+                        local_target=local_target,
+                        language=language,
+                        requested_model=clean_m,
+                        progress_callback=progress_callback,
+                    )
+                    if res is not None and res.text:
+                        return res
+                except Exception as exc:
+                    logger.warning("Chunked Groq Whisper failed, failing over to local Whisper: %s", exc)
 
-                for start_idx in range(0, total_samples, chunk_samples):
-                    end_idx = min(total_samples, start_idx + chunk_samples)
-                    chunk_offset_sec = round(start_idx / 16000.0, 2)
-                    processed_sec = min(duration, round(end_idx / 16000.0, 2))
-                    chunk_raw = audio_f32[start_idx:end_idx]
-
-                    if compute_rms(chunk_raw) < 0.003:
-                        if progress_callback:
-                            progress_callback(processed_sec, duration, "")
-                        continue
-
-                    denoised = _denoise_audio_float32(chunk_raw)
-                    chunk_pcm16 = (np.clip(denoised, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
-                    chunk_wav = pcm16_to_wav_bytes(chunk_pcm16, sample_rate=16000, channels=1)
-
-                    res: Optional[TranscriptResult] = None
-                    try:
-                        res = await self.groq_service.transcribe_audio(chunk_wav, eff_lang)
-                        engines_used.append(res.engine)
-                    except Exception as exc:
-                        logger.warning("Cloud Groq Whisper chunk failed at %.1fs, falling back to local Whisper: %s", chunk_offset_sec, exc)
-                        res = await local_target.transcribe_pcm_array(
-                            denoised,
-                            language=eff_lang,
-                            is_final=True,
-                        )
-                        engines_used.append(res.engine)
-
-                    if res and res.text:
-                        text_parts.append(res.text)
-                        for seg in res.segments or []:
-                            seg_copy = dict(seg)
-                            seg_copy["start"] = round(chunk_offset_sec + float(seg.get("start", 0.0)), 2)
-                            seg_copy["end"] = round(chunk_offset_sec + float(seg.get("end", 0.0)), 2)
-                            all_segments.append(seg_copy)
-                        for dl in res.detected_languages or ([] if not res.language else [res.language]):
-                            if dl and dl not in {"auto", "hinglish"} and dl not in detected_langs:
-                                detected_langs.append(dl)
-                    if progress_callback:
-                        progress_callback(processed_sec, duration, (res.text if res else ""))
-
-                final_text = normalize_clinical_speech_terms(" ".join(text_parts).strip())
-                return TranscriptResult(
-                    text=final_text,
-                    is_final=True,
-                    confidence=0.95 if all_segments else (0.9 if final_text else 0.0),
-                    language=detected_langs[0] if detected_langs else (resolve_whisper_language(eff_lang) or eff_lang),
-                    detected_languages=detected_langs,
-                    segments=all_segments,
-                    duration_seconds=round(duration, 2),
-                    engine=engines_used[0] if engines_used else "groq-whisper-large-v3",
-                    device="cloud",
-                    latency_ms=int((time.perf_counter() - started) * 1000),
-                )
-
+        if last_result is not None:
+            return last_result
         return await local_target.transcribe_audio_file(
             path,
             language=language,

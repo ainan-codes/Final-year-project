@@ -18,6 +18,8 @@ os.environ["GROQ_API_KEYS"] = ""
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["GEMINI_API_KEYS"] = ""
 os.environ["OLLAMA_BASE_URL"] = ""
+os.environ["WHISPER_MODEL"] = "base"
+os.environ["STT_PROVIDER_ORDER"] = "local,groq,google"
 os.environ["WHISPER_LOCAL_ONLY"] = "true"
 
 from app.core.config import settings
