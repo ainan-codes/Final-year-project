@@ -268,3 +268,212 @@ class TestQRCodeGeneration:
 
         assert qr_content["report_id"].startswith("RPT-")
         assert qr_content["verification_url"].endswith(qr_content["report_id"])
+
+
+class TestScheduleSlotsAndDailyBox:
+    """Tests for Morning / Afternoon / Evening / Night slot resolution and 4-box dossier output."""
+
+    def test_night_only_slot_detection_never_flags_morning(self):
+        from app.services.report import _build_daily_schedule, _normalize_med_dict
+        from app.schemas.report import MedicationInfo
+
+        hs_med = MedicationInfo(
+            **_normalize_med_dict(
+                {
+                    "name": "Allegra",
+                    "type": "tablet",
+                    "dosage": "120 mg",
+                    "frequency": "at bedtime (HS)",
+                    "times_per_day": 1,
+                    "timing": "night",
+                    "duration_days": 5,
+                }
+            )
+        )
+        assert hs_med.slot_morning is False
+        assert hs_med.slot_afternoon is False
+        assert hs_med.slot_evening is False
+        assert hs_med.slot_night is True
+        assert hs_med.slot_label == "At Night Only"
+
+        od_night_med = MedicationInfo(
+            **_normalize_med_dict(
+                {
+                    "name": "Tab. Monticope",
+                    "dosage": "1 Tablet",
+                    "frequency": "OD [ 0 - 0 - 1 ]",
+                    "times_per_day": 1,
+                    "timing": "At Bedtime",
+                    "duration": "7 Days",
+                }
+            )
+        )
+        assert od_night_med.slot_morning is False
+        assert od_night_med.slot_night is True
+
+        schedule = _build_daily_schedule([hs_med, od_night_med])
+        assert len(schedule["morning"]) == 0
+        assert len(schedule["night"]) == 2
+        assert [i.name for i in schedule["night"]] == ["Allegra", "Tab. Monticope"]
+
+    def test_html_and_pdf_render_daily_schedule_night_box(self, tmp_path):
+        from unittest.mock import AsyncMock
+        from app.schemas.report import (
+            DoctorInfo,
+            HospitalInfo,
+            MedicationInfo,
+            PatientInfo,
+            PrescriptionInfo,
+            ReportTemplateContext,
+        )
+        from app.services.report import ReportService, _build_daily_schedule, _normalize_med_dict
+
+        meds = [
+            MedicationInfo(
+                **_normalize_med_dict(
+                    {
+                        "name": "Monticope",
+                        "type": "tablet",
+                        "dosage": "10 mg",
+                        "frequency": "OD [ 0 - 0 - 1 ]",
+                        "times_per_day": 1,
+                        "timing": "At Bedtime",
+                        "relation_to_food": "after",
+                        "duration": "7 Days",
+                    }
+                )
+            ),
+            MedicationInfo(
+                **_normalize_med_dict(
+                    {
+                        "name": "Pantoprazole",
+                        "type": "capsule",
+                        "dosage": "40 mg",
+                        "frequency": "OD [ 1 - 0 - 0 ]",
+                        "times_per_day": 1,
+                        "timing": "morning",
+                        "relation_to_food": "empty_stomach",
+                        "duration": "5 Days",
+                    }
+                )
+            ),
+        ]
+        ctx = ReportTemplateContext(
+            hospital=HospitalInfo(name="MediLab Test Clinic"),
+            doctor=DoctorInfo(name="Dr. Sharma"),
+            patient=PatientInfo(id="PAT-001", name="Test Patient"),
+            prescription=PrescriptionInfo(medications=meds, daily_schedule=_build_daily_schedule(meds)),
+            visit_date="28 Nov 2026",
+            report_id="RPT-2026-99999",
+            report_number="RPT-2026-99999",
+            qr_code_url="http://localhost:3000/verify/RPT-2026-99999",
+        )
+        svc = ReportService(AsyncMock())
+        html = svc._render_template("reports/full_report.html", ctx)
+        assert "Daily Tablet Schedule Box" in html
+        assert "At Night" in html
+        assert "Monticope" in html
+        assert "10 mg" in html
+
+        pdf_bytes = svc._generate_reportlab_pdf(html, context=ctx)
+        assert pdf_bytes.startswith(b"%PDF-1.")
+        assert len(pdf_bytes) > 1500
+
+    def test_pdf_renders_all_diet_care_exercise_injection_and_lab_sections(self):
+        from unittest.mock import AsyncMock
+        from app.schemas.report import (
+            CareInstructionsInfo,
+            DietPlanInfo,
+            DoctorInfo,
+            ExercisePlanInfo,
+            HospitalInfo,
+            InjectionInfo,
+            MealInfo,
+            MedicationInfo,
+            PatientInfo,
+            PrescriptionInfo,
+            ReportTemplateContext,
+        )
+        from app.services.report import ReportService, _build_daily_schedule, _normalize_med_dict
+
+        meds = [
+            MedicationInfo(
+                **_normalize_med_dict(
+                    {
+                        "name": "Allegra",
+                        "type": "tablet",
+                        "dosage": "120 mg",
+                        "frequency": "at bedtime (HS)",
+                        "times_per_day": 1,
+                        "timing": "night",
+                        "relation_to_food": "after",
+                        "duration_days": 5,
+                    }
+                )
+            )
+        ]
+        ctx = ReportTemplateContext(
+            hospital=HospitalInfo(name="MediLab Comprehensive Clinic"),
+            doctor=DoctorInfo(name="Dr. Mehta", qualification="MBBS, MD"),
+            patient=PatientInfo(
+                id="PAT-2026-00999",
+                name="Aditi Rao",
+                age=34,
+                gender="female",
+                allergies=["Sulfa drugs"],
+                chronic_conditions=["Mild Asthma"],
+            ),
+            chief_complaint="High fever and nasal congestion",
+            diagnosis="Acute Viral Pharyngitis",
+            icd_code="J02.9",
+            vitals={"blood_pressure": "118/78", "temperature": 101.4, "blood_sugar": "98"},
+            clinical_notes="Detailed history & examination recorded.",
+            prescription=PrescriptionInfo(
+                medications=meds,
+                daily_schedule=_build_daily_schedule(meds),
+                injections=[InjectionInfo(name="Inj. Ceftriaxone", dosage="1g", frequency="OD", route="IV", duration="3 days")],
+                investigations=["Complete Blood Count (CBC)", "CRP", "Widal Test"],
+                follow_up_notes="Review after 3 days",
+            ),
+            diet_plan=DietPlanInfo(
+                breakfast=MealInfo(items=["Warm oats", "Boiled egg"], timing="8:00 AM"),
+                lunch=MealInfo(items=["Soft khichdi", "Clear soup"], timing="1:00 PM"),
+                dinner=MealInfo(items=["Steamed idli"], timing="7:30 PM"),
+                snacks=MealInfo(items=["Coconut water"], timing="4:00 PM"),
+                foods_to_avoid=["Cold drinks", "Fried foods"],
+                dietary_restrictions=["No spicy street food"],
+                hydration_advice="Drink 3 liters of lukewarm fluids daily.",
+            ),
+            care_instructions=CareInstructionsInfo(
+                lifestyle_recommendations=["Warm saline gargles twice daily"],
+                exercise_plan=ExercisePlanInfo(type=["Light walking"], frequency="Once daily", duration="15 mins", precautions=["Stop if breathless"]),
+                sleep_recommendations="8 hours uninterrupted night rest",
+                stress_management="Deep breathing before bedtime",
+                warning_signs=["Fever > 103 F"],
+                when_to_seek_help=["Visit emergency if shortness of breath develops"],
+                additional_notes="Complete the prescribed night course.",
+            ),
+            visit_date="29 Nov 2026",
+            report_id="RPT-2026-88888",
+            report_number="RPT-2026-88888",
+            qr_code_url="http://localhost:3000/verify/RPT-2026-88888",
+        )
+        svc = ReportService(AsyncMock())
+        html = svc._render_template("reports/full_report.html", ctx)
+        pdf_bytes = svc._generate_reportlab_pdf(html, context=ctx)
+        assert pdf_bytes.startswith(b"%PDF-1.")
+        assert len(pdf_bytes) > 2500
+        # All key sections present in HTML as well
+        for expected in (
+            "Breakfast",
+            "Lunch",
+            "Dinner",
+            "Deep breathing before bedtime",
+            "Light walking",
+            "8 hours uninterrupted night rest",
+            "Complete the prescribed night course.",
+            "Inj. Ceftriaxone",
+            "Complete Blood Count (CBC)",
+            "AT NIGHT",
+        ):
+            assert expected in html or expected.lower() in html.lower()
