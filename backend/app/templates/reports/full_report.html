@@ -263,23 +263,17 @@
                                 <th style="width: 5%;">#</th>
                                 <th style="width: 27%;">Medicine &amp; Salt</th>
                                 <th style="width: 11%;">Dosage</th>
-                                <th style="width: 21%;">Daily Schedule (M-A-E-N)</th>
+                                <th style="width: 22%;">Schedule (M-A-E-N)</th>
                                 <th style="width: 12%;">Duration</th>
-                                <th style="width: 24%;">Patient Instructions</th>
+                                <th style="width: 23%;">Patient Instructions</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for med in prescription.medications %}
-                            {% set tpd = med.times_per_day or 0 %}
-                            {% set freq_l = ((med.frequency or '') ~ ' ' ~ (med.timing or '')) | lower %}
-                            {% set has_m = tpd >= 1 or 'od' in freq_l or 'bd' in freq_l or 'tds' in freq_l or 'qid' in
-                            freq_l or 'morning' in freq_l or 'twice' in freq_l or 'once' in freq_l %}
-                            {% set has_a = tpd >= 3 or 'tds' in freq_l or 'qid' in freq_l or 'afternoon' in freq_l or
-                            'three' in freq_l or 'four' in freq_l %}
-                            {% set has_e = tpd >= 4 or 'qid' in freq_l or 'evening' in freq_l or 'four' in freq_l %}
-                            {% set has_n = tpd >= 2 or 'bd' in freq_l or 'tds' in freq_l or 'qid' in freq_l or 'hs' in
-                            freq_l or 'night' in freq_l or 'bedtime' in freq_l or 'twice' in freq_l %}
-                            {% if 'night' in freq_l and tpd == 1 %}{% set has_m = false %}{% endif %}
+                            {% set has_m = med.slot_morning %}
+                            {% set has_a = med.slot_afternoon %}
+                            {% set has_e = med.slot_evening %}
+                            {% set has_n = med.slot_night %}
                             <tr>
                                 <td><span class="med-index-badge">{{ loop.index }}</span></td>
                                 <td>
@@ -308,6 +302,9 @@
                                         <span class="slot-dot {% if has_e %}active{% endif %}">E</span>
                                         <span class="slot-dot {% if has_n %}active{% endif %}">N</span>
                                     </div>
+                                    {% if med.slot_label %}
+                                    <div class="slot-label-text">{{ med.slot_label }}</div>
+                                    {% endif %}
                                     {% if med.relation_to_food %}
                                     <div><span class="food-badge">{{ 'Empty Stomach' if med.relation_to_food ==
                                             'empty_stomach' else (med.relation_to_food | replace('_', ' ')) ~ ' food'
@@ -338,6 +335,78 @@
                             {% endfor %}
                         </tbody>
                     </table>
+                </div>
+
+                <!-- 4-Box Daily Tablet Schedule Grid (Morning / Afternoon / Evening / At Night) -->
+                {% set ds = prescription.daily_schedule or {} %}
+                {% set box_defs = [
+                ('morning', 'Morning', 'Subah • After waking / breakfast', 'slot-morning'),
+                ('afternoon', 'Afternoon', 'Dopahar • Midday / after lunch', 'slot-afternoon'),
+                ('evening', 'Evening', 'Shaam • Early evening', 'slot-evening'),
+                ('night', 'At Night', 'Raat / Bedtime • Before sleep', 'slot-night'),
+                ] %}
+                <div class="daily-schedule-panel">
+                    <div class="daily-schedule-header">
+                        <span class="daily-schedule-title">Daily Tablet Schedule Box</span>
+                        <span class="daily-schedule-sub">Exact tablets &amp; doses for Morning, Afternoon, Evening &amp;
+                            Night</span>
+                    </div>
+                    <div class="daily-schedule-grid">
+                        {% for key, title, sub, cls in box_defs %}
+                        {% set items = ds.get(key, []) %}
+                        <div class="schedule-slot-card {{ cls }} {% if items %}has-meds{% else %}is-empty{% endif %}">
+                            <div class="schedule-slot-head">
+                                <div>
+                                    <div class="schedule-slot-title">{{ title }}</div>
+                                    <div class="schedule-slot-sub">{{ sub }}</div>
+                                </div>
+                                <span class="schedule-slot-count">
+                                    {% if items %}{{ items | length }} {{ 'Tablet' if items | length == 1 else 'Tablets'
+                                    }}{% else %}None{% endif %}
+                                </span>
+                            </div>
+                            <div class="schedule-slot-body">
+                                {% if items %}
+                                {% for it in items %}
+                                <div class="schedule-med-row">
+                                    <div class="schedule-med-top">
+                                        <span class="schedule-med-name">{{ it.name }}</span>
+                                        {% if it.dosage %}<span class="schedule-med-dose">{{ it.dosage }}</span>{% endif
+                                        %}
+                                    </div>
+                                    <div class="schedule-med-meta">
+                                        {% if it.type %}<span class="schedule-med-tag">{{ it.type }}</span>{% endif %}
+                                        {% if it.meal_note %}<span class="schedule-med-meal">{{ it.meal_note }}</span>{%
+                                        endif %}
+                                        {% if it.duration %}<span class="schedule-med-dur">{{ it.duration }}</span>{%
+                                        endif %}
+                                    </div>
+                                    {% if it.instructions or it.instructions_hindi %}
+                                    <div class="schedule-med-note">
+                                        {% if it.instructions %}{{ it.instructions }}{% endif %}
+                                        {% if it.instructions and it.instructions_hindi %} • {% endif %}
+                                        {% if it.instructions_hindi %}<span>{{ it.instructions_hindi }}</span>{% endif %}
+                                    </div>
+                                    {% endif %}
+                                </div>
+                                {% endfor %}
+                                {% else %}
+                                <div class="schedule-empty-msg">No tablet scheduled for {{ title | lower }}</div>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% set sos_items = ds.get('as_needed', []) %}
+                    {% if sos_items %}
+                    <div class="schedule-sos-strip">
+                        <span class="schedule-sos-label">As Needed (SOS):</span>
+                        {% for it in sos_items %}
+                        <span class="schedule-sos-chip">{{ it.name }}{% if it.dosage %} ({{ it.dosage }}){% endif %}{%
+                            if it.meal_note %} — {{ it.meal_note }}{% endif %}</span>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
                 </div>
                 {% else %}
                 <div class="clinical-notes-box" style="border-left-color: #1c4e41;">
@@ -449,11 +518,12 @@
                 </div>
                 {% endif %}
 
-                {% if diet_plan.foods_to_avoid %}
+                {% set avoid_all = ((diet_plan.foods_to_avoid or []) + (diet_plan.dietary_restrictions or [])) | unique | list %}
+                {% if avoid_all %}
                 <div class="diet-restrictions">
                     <h4>Avoid During Recovery</h4>
                     <ul>
-                        {% for food in diet_plan.foods_to_avoid %}
+                        {% for food in avoid_all %}
                         <li>{{ food }}</li>
                         {% endfor %}
                     </ul>
@@ -508,6 +578,12 @@
                 {% if care_instructions.sleep_recommendations %}
                 <div class="hydration-advice" style="border-left-color: #8c6d3f; background: #faf9f5;">
                     <strong>Rest &amp; Sleep Target:</strong> {{ care_instructions.sleep_recommendations }}
+                </div>
+                {% endif %}
+
+                {% if care_instructions.stress_management %}
+                <div class="hydration-advice" style="border-left-color: #1c4e41; background: #f9f8f4;">
+                    <strong>Stress &amp; Recovery Support:</strong> {{ care_instructions.stress_management }}
                 </div>
                 {% endif %}
 
