@@ -10,9 +10,15 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-# Force deterministic test environment before app imports
+# Force deterministic offline test environment before app imports (ignores developer .env API keys)
 os.environ.setdefault("DEBUG", "false")
 os.environ["AUTO_SEED_DEMO_DATA"] = "false"
+os.environ["GROQ_API_KEY"] = ""
+os.environ["GROQ_API_KEYS"] = ""
+os.environ["GEMINI_API_KEY"] = ""
+os.environ["GEMINI_API_KEYS"] = ""
+os.environ["OLLAMA_BASE_URL"] = ""
+os.environ["WHISPER_LOCAL_ONLY"] = "true"
 
 from app.core.config import settings
 from app.db.session import get_db
