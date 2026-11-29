@@ -191,6 +191,25 @@ class MedicationInfo(BaseModel):
     route: Optional[str] = None
     special_instructions: Optional[str] = None
     instructions_hindi: Optional[str] = None
+    slot_morning: bool = False
+    slot_afternoon: bool = False
+    slot_evening: bool = False
+    slot_night: bool = False
+    slot_as_needed: bool = False
+    slot_label: Optional[str] = None
+
+
+class ScheduleSlotItem(BaseModel):
+    """Compact medication entry inside a Morning/Afternoon/Evening/Night schedule box."""
+
+    name: str
+    type: Optional[str] = None
+    generic: Optional[str] = None
+    dosage: Optional[str] = None
+    meal_note: Optional[str] = None
+    duration: Optional[str] = None
+    instructions: Optional[str] = None
+    instructions_hindi: Optional[str] = None
 
 
 class InjectionInfo(BaseModel):
@@ -207,6 +226,7 @@ class PrescriptionInfo(BaseModel):
     """Prescription info for template context."""
 
     medications: list[MedicationInfo] = []
+    daily_schedule: Optional[dict[str, list[ScheduleSlotItem]]] = None
     injections: Optional[list[InjectionInfo]] = None
     investigations: Optional[list[str]] = None
     follow_up_date: Optional[str] = None
