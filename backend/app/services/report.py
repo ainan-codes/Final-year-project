@@ -55,31 +55,197 @@ from app.schemas.report import (
     ReportResponse,
     ReportTemplateContext,
     ReportUpdate,
+    ScheduleSlotItem,
 )
 from app.services.storage import get_storage_service
 
 logger = get_logger(__name__)
 
+_NON_DRUG_TOKENS = {
+    "at", "on", "in", "by", "of", "to", "for", "with", "from", "and", "or", "the",
+    "a", "an", "morning", "afternoon", "evening", "night", "bedtime", "daily",
+    "once", "twice", "thrice", "tablet", "tablets", "tab", "capsule", "capsules", "cap",
+}
+
+
+def _resolve_medication_slots(med: dict[str, Any] | MedicationInfo) -> dict[str, Any]:
+    """Deterministically resolve Morning / Afternoon / Evening / Night / SOS slots."""
+    if isinstance(med, MedicationInfo):
+        freq = med.frequency or ""
+        timing = med.timing or ""
+        rel = med.relation_to_food or ""
+        instr = med.special_instructions or ""
+        tpd = med.times_per_day or 0
+    else:
+        freq = str(med.get("frequency") or "")
+        timing = str(med.get("timing") or "")
+        rel = str(med.get("relation_to_food") or "")
+        instr = str(med.get("special_instructions") or "")
+        raw_tpd = med.get("times_per_day")
+        tpd = int(raw_tpd) if isinstance(raw_tpd, (int, float)) else 0
+
+    combined = f"{freq} {timing} {instr}".lower()
+    m = a = e = n = as_needed = False
+
+    m4 = re.search(r"(?<!\d)(\d+)\s*[-/]\s*(\d+)\s*[-/]\s*(\d+)\s*[-/]\s*(\d+)(?!\d)", combined)
+    m3 = re.search(r"(?<!\d)(\d+)\s*[-/]\s*(\d+)\s*[-/]\s*(\d+)(?!\d)", combined)
+
+    if m4:
+        m = int(m4.group(1)) > 0
+        a = int(m4.group(2)) > 0
+        e = int(m4.group(3)) > 0
+        n = int(m4.group(4)) > 0
+    elif m3:
+        m = int(m3.group(1)) > 0
+        a = int(m3.group(2)) > 0
+        e = False
+        n = int(m3.group(3)) > 0
+    else:
+        m_word = bool(
+            re.search(r"\b(morning|breakfast|subah|ravile|am)\b|सुबह|नाश्त", combined)
+            or rel == "empty_stomach"
+            or "empty stomach" in combined
+        )
+        a_word = bool(re.search(r"\b(afternoon|lunch|noon|midday|uchakku|dopahar)\b|दोपहर", combined))
+        e_word = bool(re.search(r"\b(evening|shaam|sham)\b|शाम", combined))
+        n_word = bool(
+            re.search(
+                r"\b(night(?:ly)?|bedtime|bed\s*time|before\s*bed|sleep|dinner|q?hs|nocte|raat|raathri|pm)\b|रात|सोने",
+                combined,
+            )
+        )
+
+        if m_word or a_word or e_word or n_word:
+            m, a, e, n = m_word, a_word, e_word, n_word
+            active_cnt = int(m) + int(a) + int(e) + int(n)
+            if tpd == 2 and re.search(r"\b(twice|bd|two\s+times)\b", combined) and active_cnt < 2:
+                m = n = True
+            elif tpd == 3 and re.search(r"\b(thrice|tds|tid|three\s+times)\b", combined) and active_cnt < 3:
+                m = a = n = True
+            elif tpd >= 4 and re.search(r"\b(qid|four\s+times)\b", combined):
+                m = a = e = n = True
+        elif re.search(r"\b(sos|as\s+needed|when\s+needed|when\s+required|prn)\b", combined) and not re.search(
+            r"\b(od|bd|tds|tid|qid|once|twice|thrice|daily)\b", combined
+        ):
+            as_needed = True
+        elif tpd >= 4 or re.search(r"\b(qid|four\s+times)\b", combined):
+            m = a = e = n = True
+        elif tpd == 3 or re.search(r"\b(tds|tid|thrice|three\s+times)\b", combined):
+            m = a = n = True
+        elif tpd == 2 or re.search(r"\b(bd|twice|two\s+times)\b", combined):
+            m = n = True
+        elif re.search(r"\b(q?hs|nocte)\b", combined):
+            n = True
+        elif tpd == 1 or re.search(r"\b(od|once|daily|every\s*day)\b", combined):
+            m = True
+
+    active_names = [
+        lbl for flag, lbl in ((m, "Morning"), (a, "Afternoon"), (e, "Evening"), (n, "Night")) if flag
+    ]
+    if as_needed and not active_names:
+        slot_label = "As Needed (SOS)"
+    elif len(active_names) == 1:
+        slot_label = f"At {active_names[0]} Only" if active_names[0] == "Night" else f"{active_names[0]} Only"
+    elif active_names:
+        slot_label = " • ".join(active_names)
+    else:
+        slot_label = "As Advised"
+
+    return {
+        "slot_morning": m,
+        "slot_afternoon": a,
+        "slot_evening": e,
+        "slot_night": n,
+        "slot_as_needed": as_needed,
+        "slot_label": slot_label,
+    }
+
+
+def _format_meal_note(med: MedicationInfo) -> Optional[str]:
+    if med.relation_to_food:
+        if med.relation_to_food == "empty_stomach":
+            return "Empty Stomach"
+        return f"{med.relation_to_food.replace('_', ' ').title()} Food"
+    if med.timing:
+        t = med.timing.strip()
+        if t and t.lower() not in {"morning", "afternoon", "evening", "night", "morning, night", "morning, afternoon, night"}:
+            return t
+    return None
+
+
+def _build_daily_schedule(medications: list[MedicationInfo]) -> dict[str, list[ScheduleSlotItem]]:
+    """Group prescribed medicines into Morning, Afternoon, Evening, Night, and As-Needed boxes."""
+    buckets: dict[str, list[ScheduleSlotItem]] = {
+        "morning": [],
+        "afternoon": [],
+        "evening": [],
+        "night": [],
+        "as_needed": [],
+    }
+    for med in medications:
+        dur_str = med.duration or (f"{med.duration_days} Days" if med.duration_days else None)
+        hi_note = med.timing_hindi or med.instructions_hindi
+        item = ScheduleSlotItem(
+            name=med.name,
+            type=med.type,
+            generic=med.generic,
+            dosage=med.dosage,
+            meal_note=_format_meal_note(med),
+            duration=dur_str,
+            instructions=med.special_instructions,
+            instructions_hindi=hi_note,
+        )
+        placed = False
+        if med.slot_morning:
+            buckets["morning"].append(item)
+            placed = True
+        if med.slot_afternoon:
+            buckets["afternoon"].append(item)
+            placed = True
+        if med.slot_evening:
+            buckets["evening"].append(item)
+            placed = True
+        if med.slot_night:
+            buckets["night"].append(item)
+            placed = True
+        if not placed or med.slot_as_needed:
+            buckets["as_needed"].append(item)
+    return buckets
+
 
 def _normalize_med_dict(raw: dict[str, Any]) -> dict[str, Any]:
     """Normalize medication dictionary between editor UI fields and Prescription schema."""
-    freq = raw.get("frequency") or ""
+    raw_name = re.sub(r"^(?:of|for|take|use)\s+", "", str(raw.get("name") or "").strip(), flags=re.IGNORECASE)
+    generic_val = (raw.get("generic") or "").strip() or None
+    name_words = [w for w in raw_name.lower().split() if w]
+    if not name_words or raw_name.lower() in _NON_DRUG_TOKENS or all(w in _NON_DRUG_TOKENS for w in name_words):
+        if generic_val and generic_val.lower() not in _NON_DRUG_TOKENS:
+            raw_name = generic_val
+        else:
+            raw_name = "Prescribed Medication"
+
+    freq = (raw.get("frequency") or "").strip()
     times = raw.get("times_per_day")
+    timing_raw = (raw.get("timing") or "").strip() or None
     if times is not None and not freq:
-        code = {1: "once daily (OD)", 2: "twice daily (BD)", 3: "three times daily (TDS)", 4: "four times daily (QID)"}
-        freq = code.get(int(times), f"{times} times a day")
+        if timing_raw and "night" in timing_raw.lower() and int(times) == 1:
+            freq = "at bedtime (HS)"
+        else:
+            code = {1: "once daily (OD)", 2: "twice daily (BD)", 3: "three times daily (TDS)", 4: "four times daily (QID)"}
+            freq = code.get(int(times), f"{times} times a day")
+
     hindi_instr = raw.get("timing_hindi") or raw.get("instructions_hindi")
     dur_days = raw.get("duration_days")
     dur_str = raw.get("duration") or (f"{dur_days} Days" if dur_days else None)
-    return {
-        "name": (raw.get("name") or "Medication").strip(),
-        "type": raw.get("type") or "tablet",
-        "generic": (raw.get("generic") or "").strip() or None,
+    base = {
+        "name": raw_name,
+        "type": raw.get("type") or raw.get("form") or "tablet",
+        "generic": generic_val,
         "hindi_name": (raw.get("hindi_name") or "").strip() or None,
-        "dosage": (raw.get("dosage") or raw.get("dose") or "-").strip(),
-        "frequency": freq or "-",
+        "dosage": (raw.get("dosage") or raw.get("dose") or raw.get("strength") or "-").strip(),
+        "frequency": freq or (timing_raw or "-"),
         "times_per_day": times,
-        "timing": raw.get("timing"),
+        "timing": timing_raw,
         "timing_hindi": hindi_instr,
         "relation_to_food": raw.get("relation_to_food") or raw.get("food_timing"),
         "duration": dur_str,
@@ -88,6 +254,8 @@ def _normalize_med_dict(raw: dict[str, Any]) -> dict[str, Any]:
         "special_instructions": raw.get("special_instructions") or raw.get("instructions"),
         "instructions_hindi": hindi_instr,
     }
+    base.update(_resolve_medication_slots(base))
+    return base
 
 
 def _parse_vitals_input(vitals_in: Any, existing_vitals: Optional[dict[str, Any]]) -> dict[str, Any]:
@@ -98,18 +266,39 @@ def _parse_vitals_input(vitals_in: Any, existing_vitals: Optional[dict[str, Any]
         return merged
     if isinstance(vitals_in, str):
         merged["summary"] = vitals_in.strip()
-        m_bp = re.search(r"(\d{2,3}\s*/\s*\d{2,3})", vitals_in)
+        m_bp = re.search(
+            r"(?:(?:bp|blood\s*pressure)\D{0,18})?(\d{2,3})\s*(?:/|bar|by|over|upon)\s*(\d{2,3})",
+            vitals_in,
+            re.I,
+        )
         if m_bp:
-            merged["blood_pressure"] = m_bp.group(1).replace(" ", "")
-        m_p = re.search(r"(?:pulse|hr|heart)\D*(\d{2,3})", vitals_in, re.I)
+            sys_v, dia_v = int(m_bp.group(1)), int(m_bp.group(2))
+            dia_repair = {15: 50, 16: 60, 17: 70, 18: 80, 19: 90}
+            if 80 <= sys_v <= 260 and dia_v in dia_repair:
+                dia_v = dia_repair[dia_v]
+            if 70 <= sys_v <= 260 and 35 <= dia_v <= 160 and sys_v > dia_v:
+                merged["blood_pressure"] = f"{sys_v}/{dia_v}"
+        m_p = re.search(r"(?:pulse|hr|heart)\D{0,15}(\d{2,3})", vitals_in, re.I)
         if m_p:
-            merged["pulse"] = int(m_p.group(1))
-        m_t = re.search(r"(?:temp|t)\D*(\d{2,3}(?:\.\d+)?)", vitals_in, re.I)
+            p_val = int(m_p.group(1))
+            if 35 <= p_val <= 230:
+                merged["pulse"] = p_val
+        m_t = re.search(r"(?:temp(?:erature)?|t\b)\D{0,15}(\d{2,3}(?:\.\d+)?)\s*(?:°?\s*([fc]))?", vitals_in, re.I)
         if m_t:
-            merged["temperature"] = float(m_t.group(1))
-        m_s = re.search(r"(?:spo2|o2)\D*(\d{2,3})", vitals_in, re.I)
+            t_val = float(m_t.group(1))
+            unit = (m_t.group(2) or "").lower()
+            if (unit == "c" or (not unit and 34.0 <= t_val <= 43.0)) and 34.0 <= t_val <= 43.0:
+                merged["temperature"] = round(t_val * 9.0 / 5.0 + 32.0, 1)
+            elif 94.0 <= t_val <= 108.5:
+                merged["temperature"] = round(t_val, 1)
+        m_s = re.search(r"(?:spo2|o2|oxygen)\D{0,15}(\d{2,3})", vitals_in, re.I)
         if m_s:
-            merged["spo2"] = int(m_s.group(1))
+            s_val = int(m_s.group(1))
+            if 50 <= s_val <= 100:
+                merged["spo2"] = s_val
+        m_sug = re.search(r"(?:blood\s*sugar|sugar|glucose|rbs|fbs)\D{0,15}(\d{2,3}(?:\.\d+)?)", vitals_in, re.I)
+        if m_sug:
+            merged["blood_sugar"] = m_sug.group(1)
     return merged
 
 
@@ -311,10 +500,17 @@ class ReportService:
         if diet:
             if diet.hydration_advice:
                 diet_parts.append(diet.hydration_advice)
-            if diet.foods_to_avoid:
-                diet_parts.append("Avoid: " + ", ".join(diet.foods_to_avoid))
-            if diet.breakfast and diet.breakfast.get("items"):
-                diet_parts.append("; ".join(diet.breakfast["items"]))
+            avoid_items = list(dict.fromkeys([*(diet.foods_to_avoid or []), *(diet.dietary_restrictions or [])]))
+            if avoid_items:
+                diet_parts.append("Avoid: " + ", ".join(avoid_items))
+            for m_lbl, meal_obj in (
+                ("Breakfast", diet.breakfast),
+                ("Lunch", diet.lunch),
+                ("Dinner", diet.dinner),
+                ("Snacks", diet.snacks),
+            ):
+                if isinstance(meal_obj, dict) and meal_obj.get("items"):
+                    diet_parts.append(f"{m_lbl}: " + "; ".join(str(x) for x in meal_obj["items"]))
         diet_str = "\n".join(p for p in diet_parts if p).strip() or None
 
         care_parts: list[str] = []
@@ -322,10 +518,15 @@ class ReportService:
         if care:
             if care.lifestyle_recommendations:
                 care_parts.extend(care.lifestyle_recommendations)
+            if care.sleep_recommendations:
+                care_parts.append(f"Sleep & Rest: {care.sleep_recommendations}")
+            if care.stress_management:
+                care_parts.append(f"Stress Management: {care.stress_management}")
             if care.additional_notes:
                 care_parts.append(care.additional_notes)
-            if care.warning_signs:
-                red_flags_list.extend(care.warning_signs)
+            red_flags_list = list(
+                dict.fromkeys([*(care.warning_signs or []), *(care.when_to_seek_help or [])])
+            )
         care_str = "\n".join(p for p in care_parts if p).strip() or None
 
         meds = [_normalize_med_dict(m) for m in (rx.medications or [])] if rx else []
@@ -448,10 +649,27 @@ class ReportService:
                 visit.diet_plan = diet
             if isinstance(data.dietary_advice, str):
                 lines = [ln.strip() for ln in data.dietary_advice.splitlines() if ln.strip()]
-                diet.hydration_advice = "\n".join(lines) if lines else None
                 if not lines:
+                    diet.hydration_advice = None
                     diet.foods_to_avoid = None
                     diet.breakfast = None
+                else:
+                    avoid_list: list[str] = []
+                    hyd_lines: list[str] = []
+                    for ln in lines:
+                        if ln.lower().startswith(("avoid:", "foods to avoid:")):
+                            raw_avoid = ln.split(":", 1)[1]
+                            avoid_list.extend(x.strip(" .") for x in re.split(r"[,;]+", raw_avoid) if x.strip(" ."))
+                        elif ln.lower().startswith(("breakfast:", "lunch:", "dinner:", "snacks:")):
+                            # Keep structured meal cards intact unless empty
+                            continue
+                        else:
+                            hyd_lines.append(ln)
+                    diet.hydration_advice = "\n".join(hyd_lines) if hyd_lines else None
+                    if avoid_list:
+                        diet.foods_to_avoid = list(dict.fromkeys(avoid_list))
+                    elif not any(ln.lower().startswith(("breakfast:", "lunch:", "dinner:", "snacks:")) for ln in lines):
+                        diet.foods_to_avoid = None
             elif isinstance(data.dietary_advice, list):
                 diet.hydration_advice = "\n".join(str(x) for x in data.dietary_advice if x)
             elif isinstance(data.dietary_advice, dict):
@@ -683,11 +901,13 @@ class ReportService:
         prescription_info = None
         if visit.prescription and request.include_prescription:
             rx = visit.prescription
+            normalized_meds = [
+                MedicationInfo(**_normalize_med_dict(m))
+                for m in (rx.medications or [])
+            ]
             prescription_info = PrescriptionInfo(
-                medications=[
-                    MedicationInfo(**_normalize_med_dict(m))
-                    for m in (rx.medications or [])
-                ],
+                medications=normalized_meds,
+                daily_schedule=_build_daily_schedule(normalized_meds),
                 injections=[InjectionInfo(**i) for i in (rx.injections or [])] if rx.injections else None,
                 investigations=rx.investigations,
                 follow_up_date=rx.follow_up_date.strftime("%d %b %Y") if rx.follow_up_date else None,
@@ -851,21 +1071,19 @@ class ReportService:
 
     @staticmethod
     def _format_slot_badge(med: MedicationInfo) -> str:
-        tpd = med.times_per_day or 0
-        freq_l = f"{med.frequency or ''} {med.timing or ''}".lower()
-        has_m = tpd >= 1 or any(k in freq_l for k in ("od", "bd", "tds", "qid", "morning", "twice", "once"))
-        has_a = tpd >= 3 or any(k in freq_l for k in ("tds", "qid", "afternoon", "three", "four"))
-        has_e = tpd >= 4 or any(k in freq_l for k in ("qid", "evening", "four"))
-        has_n = tpd >= 2 or any(k in freq_l for k in ("bd", "tds", "qid", "hs", "night", "bedtime", "twice"))
-        if "night" in freq_l and tpd == 1:
-            has_m = False
+        slots_info = _resolve_medication_slots(med)
+        has_m = med.slot_morning or slots_info["slot_morning"]
+        has_a = med.slot_afternoon or slots_info["slot_afternoon"]
+        has_e = med.slot_evening or slots_info["slot_evening"]
+        has_n = med.slot_night or slots_info["slot_night"]
         slots = [
             "<b>M</b>" if has_m else "<font color='#9CA3AF'>m</font>",
             "<b>A</b>" if has_a else "<font color='#9CA3AF'>a</font>",
             "<b>E</b>" if has_e else "<font color='#9CA3AF'>e</font>",
             "<b>N</b>" if has_n else "<font color='#9CA3AF'>n</font>",
         ]
-        return " ".join(slots)
+        lbl = med.slot_label or slots_info["slot_label"]
+        return f"{' '.join(slots)}  <font size='7' color='#5A5D55'>({html_lib.escape(lbl, quote=False)})</font>"
 
     def _generate_reportlab_pdf(
         self,
@@ -1103,12 +1321,27 @@ class ReportService:
                 ("PULSE", "pulse", "bpm"),
                 ("TEMP", "temperature", "°F"),
                 ("SpO2", "spo2", "%"),
+                ("RESP RATE", "respiratory_rate", "/min"),
                 ("GLUCOSE", "blood_sugar", "mg/dL"),
             ]:
-                if v.get(key) is not None and str(v.get(key)).strip():
+                raw_val = v.get(key)
+                if raw_val is not None and str(raw_val).strip():
+                    val_str = str(raw_val).strip()
+                    val_low = val_str.lower()
+                    show_unit = unit
+                    if (
+                        (key == "temperature" and ("°" in val_str or val_low.endswith(("f", "c"))))
+                        or (key == "blood_pressure" and "mmhg" in val_low)
+                        or (key == "pulse" and "bpm" in val_low)
+                        or (key == "spo2" and "%" in val_str)
+                        or (key == "respiratory_rate" and ("/min" in val_low or "bpm" in val_low))
+                        or (key == "blood_sugar" and "mg" in val_low)
+                    ):
+                        show_unit = ""
+                    unit_html = f" <font size='7' color='#5A5D55'>{self._esc(show_unit)}</font>" if show_unit else ""
                     v_cells.append(
                         Paragraph(
-                            f"<font size='6.5' color='#5A5D55'><b>{lbl}</b></font><br/><b>{self._esc(v[key])}</b> <font size='7' color='#5A5D55'>{unit}</font>",
+                            f"<font size='6.5' color='#5A5D55'><b>{lbl}</b></font><br/><b>{self._esc(val_str)}</b>{unit_html}",
                             body_style,
                         )
                     )
@@ -1247,39 +1480,254 @@ class ReportService:
                     med_styles.append(("BACKGROUND", (0, r_i), (-1, r_i), colors.HexColor("#FAF9F5")))
                 med_tbl.setStyle(TableStyle(med_styles))
                 story.append(med_tbl)
+
+                # Daily Tablet Schedule 4-Box Summary (Morning / Afternoon / Evening / At Night)
+                ds = rx.daily_schedule or _build_daily_schedule(rx.medications)
+                story.append(Spacer(1, 6))
+                story.append(
+                    Paragraph(
+                        "Daily Tablet Schedule Box   <font size='7.5' color='#5A5D55'>(Which medicine &amp; dose to take at each time of day)</font>",
+                        section_style,
+                    )
+                )
+
+                def _render_slot_box(slot_key: str, title: str, sub_lbl: str, is_night: bool = False) -> Paragraph:
+                    items = ds.get(slot_key, [])
+                    head_color = "#1C4E41" if (is_night and items) else ("#154035" if items else "#5A5D55")
+                    count_txt = f"{len(items)} Tablet" if len(items) == 1 else (f"{len(items)} Tablets" if items else "None")
+                    lines_box = [
+                        f"<font size='7.8' color='{head_color}'><b>{self._esc(title.upper())}</b></font> "
+                        f"<font size='6.8' color='#5A5D55'>({self._esc(sub_lbl)} • {count_txt})</font>"
+                    ]
+                    if items:
+                        for it in items:
+                            meta_parts = [p for p in [it.dosage, it.meal_note, it.duration] if p]
+                            meta_txt = f" — {' | '.join(self._esc(p) for p in meta_parts)}" if meta_parts else ""
+                            lines_box.append(f"• <b>{self._esc(it.name)}</b>{meta_txt}")
+                            note_txt = it.instructions or it.instructions_hindi
+                            if note_txt:
+                                lines_box.append(f"  <font size='7.2' color='#5A5D55'>{self._esc(note_txt)}</font>")
+                    else:
+                        lines_box.append("<font size='7.4' color='#8C8F85'><i>No tablet scheduled</i></font>")
+                    return Paragraph("<br/>".join(lines_box), body_style)
+
+                sched_grid = Table(
+                    [
+                        [
+                            _render_slot_box("morning", "Morning", "Subah"),
+                            _render_slot_box("afternoon", "Afternoon", "Dopahar"),
+                        ],
+                        [
+                            _render_slot_box("evening", "Evening", "Shaam"),
+                            _render_slot_box("night", "At Night", "Raat / Bedtime", is_night=True),
+                        ],
+                    ],
+                    colWidths=[91 * mm, 91 * mm],
+                )
+                night_has_meds = bool(ds.get("night"))
+                sched_styles = [
+                    ("GRID", (0, 0), (-1, -1), 0.55, rule),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FAF9F5")),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+                    ("TOPPADDING", (0, 0), (-1, -1), 6),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                ]
+                if ds.get("morning"):
+                    sched_styles.append(("BACKGROUND", (0, 0), (0, 0), colors.white))
+                if ds.get("afternoon"):
+                    sched_styles.append(("BACKGROUND", (1, 0), (1, 0), colors.white))
+                if ds.get("evening"):
+                    sched_styles.append(("BACKGROUND", (0, 1), (0, 1), colors.white))
+                if night_has_meds:
+                    sched_styles.append(("BACKGROUND", (1, 1), (1, 1), colors.HexColor("#F4F9F7")))
+                    sched_styles.append(("BOX", (1, 1), (1, 1), 1.0, pine))
+                sched_grid.setStyle(TableStyle(sched_styles))
+                story.append(sched_grid)
+
+                sos_items = ds.get("as_needed", [])
+                if sos_items:
+                    story.append(Spacer(1, 4))
+                    sos_txt = "; ".join(
+                        f"<b>{self._esc(it.name)}</b>"
+                        + (f" ({self._esc(it.dosage)})" if it.dosage else "")
+                        + (f" — {self._esc(it.meal_note)}" if it.meal_note else "")
+                        for it in sos_items
+                    )
+                    story.append(Paragraph(f"<font color='#1C4E41'><b>As Needed (SOS):</b></font> {sos_txt}", body_style))
             else:
                 story.append(Paragraph("<i>No pharmacological medications prescribed during this visit.</i>", sub_style))
 
             if rx.injections:
                 story.append(Spacer(1, 5))
-                story.append(Paragraph("<b>Injections &amp; Procedures:</b> " + "; ".join(f"{self._esc(i.name)} {self._esc(i.dosage or '')}".strip() for i in rx.injections), body_style))
+                inj_lines = []
+                for inj in rx.injections:
+                    parts = [f"• <b>{self._esc(inj.name)}</b>"]
+                    if inj.dosage:
+                        parts.append(self._esc(inj.dosage))
+                    if inj.frequency:
+                        parts.append(self._esc(inj.frequency))
+                    if inj.route:
+                        parts.append(f"({self._esc(inj.route)})")
+                    if inj.duration:
+                        parts.append(f"for {self._esc(inj.duration)}")
+                    inj_lines.append(" — ".join(parts[:2]) + (" " + " ".join(parts[2:]) if len(parts) > 2 else ""))
+                inj_tbl = Table(
+                    [[Paragraph("<font size='7.4' color='#1C4E41'><b>INJECTIONS &amp; PROCEDURAL DOSES</b></font><br/>" + "<br/>".join(inj_lines), body_style)]],
+                    colWidths=[content_w],
+                )
+                inj_tbl.setStyle(
+                    TableStyle([
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FAF9F5")),
+                        ("BOX", (0, 0), (-1, -1), 0.55, rule),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                        ("TOPPADDING", (0, 0), (-1, -1), 5),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                    ])
+                )
+                story.append(inj_tbl)
 
             if rx.investigations:
                 story.append(Spacer(1, 5))
-                story.append(Paragraph("<b>Investigations Ordered Checklist:</b> " + "  |  ".join(f"[ ] {self._esc(t)}" for t in rx.investigations), body_style))
+                inv_hdr = Paragraph("<font size='7.4' color='#1C4E41'><b>ORDERED INVESTIGATIONS &amp; LAB CHECKLIST</b></font>", body_style)
+                inv_rows: list[list[Any]] = [[inv_hdr, ""]]
+                tests = list(rx.investigations)
+                for idx_t in range(0, len(tests), 2):
+                    left_p = Paragraph(f"[ ] {self._esc(tests[idx_t])}", body_style)
+                    right_p = Paragraph(f"[ ] {self._esc(tests[idx_t + 1])}", body_style) if idx_t + 1 < len(tests) else ""
+                    inv_rows.append([left_p, right_p])
+                inv_tbl = Table(inv_rows, colWidths=[91 * mm, 91 * mm])
+                inv_tbl.setStyle(
+                    TableStyle([
+                        ("SPAN", (0, 0), (1, 0)),
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F9F8F4")),
+                        ("BOX", (0, 0), (-1, -1), 0.55, rule),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+                        ("TOPPADDING", (0, 0), (-1, -1), 4),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                    ])
+                )
+                story.append(inv_tbl)
 
-        # 7. Diet & Care & Red Flags
+        # 7. Diet & Nutrition Section (Meals + Restrictions + Hydration)
         if context.include_diet and context.diet_plan:
             dp = context.diet_plan
-            lines = []
-            if dp.hydration_advice:
-                lines.append(self._esc(dp.hydration_advice))
-            if dp.foods_to_avoid:
-                lines.append("Avoid during recovery: " + ", ".join(self._esc(x) for x in dp.foods_to_avoid))
-            if lines:
-                story.append(Paragraph("Clinical Nutrition &amp; Hydration", section_style))
-                for ln in lines:
-                    story.append(Paragraph(f"• {ln}", body_style))
+            meal_cards: list[Paragraph] = []
+            for meal_title, meal_obj in (
+                ("BREAKFAST", dp.breakfast),
+                ("LUNCH", dp.lunch),
+                ("DINNER", dp.dinner),
+                ("SNACKS & LIGHT INTAKE", dp.snacks),
+            ):
+                if meal_obj and (meal_obj.items or meal_obj.timing or meal_obj.portion_guidance):
+                    m_lines = [f"<font size='7.4' color='#1C4E41'><b>{meal_title}</b></font>"]
+                    if meal_obj.timing:
+                        m_lines.append(f"<font size='7' color='#5A5D55'>{self._esc(meal_obj.timing)}</font>")
+                    for it in (meal_obj.items or []):
+                        m_lines.append(f"• {self._esc(it)}")
+                    if meal_obj.portion_guidance:
+                        m_lines.append(f"<font size='7.2' color='#5A5D55'>{self._esc(meal_obj.portion_guidance)}</font>")
+                    meal_cards.append(Paragraph("<br/>".join(m_lines), body_style))
 
+            avoid_all = list(dict.fromkeys([*(dp.foods_to_avoid or []), *(dp.dietary_restrictions or [])]))
+            if meal_cards or avoid_all or dp.hydration_advice:
+                story.append(Paragraph("Clinical Nutrition &amp; Diet Guide", section_style))
+                if meal_cards:
+                    meal_rows = []
+                    for idx_m in range(0, len(meal_cards), 2):
+                        c1 = meal_cards[idx_m]
+                        c2 = meal_cards[idx_m + 1] if idx_m + 1 < len(meal_cards) else ""
+                        meal_rows.append([c1, c2])
+                    meal_tbl = Table(meal_rows, colWidths=[91 * mm, 91 * mm])
+                    meal_tbl.setStyle(
+                        TableStyle([
+                            ("BACKGROUND", (0, 0), (-1, -1), linen),
+                            ("GRID", (0, 0), (-1, -1), 0.5, rule),
+                            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                            ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+                            ("TOPPADDING", (0, 0), (-1, -1), 5),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                        ])
+                    )
+                    story.append(meal_tbl)
+                if avoid_all:
+                    story.append(Spacer(1, 4))
+                    avoid_tbl = Table(
+                        [[Paragraph(f"<font size='7.4' color='#B42318'><b>AVOID DURING RECOVERY</b></font><br/>{', '.join(self._esc(x) for x in avoid_all)}", body_style)]],
+                        colWidths=[content_w],
+                    )
+                    avoid_tbl.setStyle(
+                        TableStyle([
+                            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FEF3F2")),
+                            ("BOX", (0, 0), (-1, -1), 0.55, colors.HexColor("#FECDCA")),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                            ("TOPPADDING", (0, 0), (-1, -1), 4),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                        ])
+                    )
+                    story.append(avoid_tbl)
+                if dp.hydration_advice:
+                    story.append(Spacer(1, 4))
+                    hyd_tbl = Table(
+                        [[Paragraph(f"<b>Hydration &amp; Dietary Guidance:</b> {self._esc(dp.hydration_advice)}", body_style)]],
+                        colWidths=[content_w],
+                    )
+                    hyd_tbl.setStyle(
+                        TableStyle([
+                            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F4F9F7")),
+                            ("BOX", (0, 0), (-1, -1), 0.55, colors.HexColor("#CDE0D8")),
+                            ("LINEBEFORE", (0, 0), (0, -1), 3.0, pine),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                            ("TOPPADDING", (0, 0), (-1, -1), 4),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                        ])
+                    )
+                    story.append(hyd_tbl)
+
+        # 8. Care Plan, Exercise, Sleep & Red Flags
         if context.include_care and context.care_instructions:
             ci = context.care_instructions
-            if ci.lifestyle_recommendations:
-                story.append(Paragraph("Home Care &amp; Lifestyle Plan", section_style))
-                for rec in ci.lifestyle_recommendations:
+            has_care_body = bool(
+                ci.lifestyle_recommendations
+                or ci.exercise_plan
+                or ci.sleep_recommendations
+                or ci.stress_management
+                or ci.additional_notes
+            )
+            if has_care_body:
+                story.append(Paragraph("Home Care &amp; Safety Guidance", section_style))
+                for rec in (ci.lifestyle_recommendations or []):
                     story.append(Paragraph(f"+ {self._esc(rec)}", body_style))
-            if ci.warning_signs:
+                if ci.exercise_plan:
+                    ex = ci.exercise_plan
+                    ex_bits = []
+                    if ex.type:
+                        ex_bits.append(f"<b>Activity:</b> {self._esc(', '.join(ex.type))}")
+                    if ex.frequency:
+                        ex_bits.append(f"<b>Frequency:</b> {self._esc(ex.frequency)}")
+                    if ex.duration:
+                        ex_bits.append(f"<b>Duration:</b> {self._esc(ex.duration)}")
+                    if ex.precautions:
+                        ex_bits.append(f"<font color='#B54708'><b>Precautions:</b> {self._esc(', '.join(ex.precautions))}</font>")
+                    if ex_bits:
+                        story.append(Paragraph(" • ".join(ex_bits), body_style))
+                if ci.sleep_recommendations:
+                    story.append(Paragraph(f"<b>Rest &amp; Sleep Target:</b> {self._esc(ci.sleep_recommendations)}", body_style))
+                if ci.stress_management:
+                    story.append(Paragraph(f"<b>Stress &amp; Recovery Support:</b> {self._esc(ci.stress_management)}", body_style))
+                if ci.additional_notes:
+                    story.append(Paragraph(f"<b>Additional Recovery Notes:</b> {self._esc(ci.additional_notes)}", body_style))
+
+            all_warnings = list(dict.fromkeys([*(ci.warning_signs or []), *(ci.when_to_seek_help or [])]))
+            if all_warnings:
                 story.append(Spacer(1, 4))
-                warn_lines = "<br/>".join(f"! {self._esc(ws)}" for ws in ci.warning_signs)
+                warn_lines = "<br/>".join(f"! {self._esc(ws)}" for ws in all_warnings)
                 warn_tbl = Table(
                     [[Paragraph(f"<font size='7.8' color='#B54708'><b>WHEN TO SEEK IMMEDIATE MEDICAL ATTENTION</b></font><br/>{warn_lines}", body_style)]],
                     colWidths=[content_w],
