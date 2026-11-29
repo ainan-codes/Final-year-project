@@ -155,14 +155,20 @@ export function Header() {
             title={
               engineStatus
                 ? `STT: ${engineStatus.stt_engine} (${engineStatus.stt_model}, ${engineStatus.device})${
-                    engineStatus.local_model ? ` • Offline fallback: ${engineStatus.local_model}` : ""
+                    engineStatus.local_model ? ` • Offline STT: ${engineStatus.local_model}` : ""
+                  } • LLM: ${engineStatus.extractor_engine || "deterministic"}${
+                    engineStatus.fallback_chain?.length
+                      ? ` • Cascade: ${engineStatus.fallback_chain.join(" -> ")}`
+                      : ""
                   }`
-                : "Backend speech status"
+                : "Backend speech & clinical AI status"
             }
           >
             <span
               className={`h-2 w-2 rounded-full ${
-                engineStatus?.model_loaded || engineStatus?.device === "cloud"
+                engineStatus?.model_loaded ||
+                engineStatus?.offline_ready ||
+                engineStatus?.device === "cloud"
                   ? "bg-emerald-600 dark:bg-emerald-400"
                   : engineStatus
                   ? "bg-amber-500"
@@ -172,7 +178,15 @@ export function Header() {
             <Cpu className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             <span className="font-mono text-[11px] text-foreground">
               {engineStatus
-                ? `Whisper ${engineStatus.stt_model} (${engineStatus.device.toUpperCase()})`
+                ? `Whisper ${engineStatus.stt_model} (${engineStatus.device.toUpperCase()}) • ${
+                    engineStatus.ollama_available && engineStatus.ollama_model
+                      ? `Ollama ${engineStatus.ollama_model}`
+                      : engineStatus.extractor_engine?.startsWith("groq-")
+                      ? "Groq LLM"
+                      : engineStatus.extractor_engine?.startsWith("gemini-")
+                      ? "Gemini LLM"
+                      : "Local Rules"
+                  }`
                 : "Local Demo Mode"}
             </span>
           </div>
