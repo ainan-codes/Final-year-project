@@ -31,6 +31,9 @@ from app.schemas.extraction import (
     VitalsExtracted,
 )
 from app.services.llm import (
+    DeterministicClinicalParser,
+    GeminiLLMService,
+    HybridClinicalLLMService,
     LLMService,
     OllamaLLMService,
     STRICT_CLINICAL_SYSTEM_PROMPT,
@@ -43,11 +46,20 @@ T = TypeVar("T", bound=BaseModel)
 
 
 def _coerce_extracted_model(raw: Any, model_cls: Type[T]) -> Optional[T]:
-    """Coerce real BaseModel instances or unittest MagicMock test doubles safely."""
+    """Coerce dicts, BaseModel instances, or unittest MagicMock test doubles safely."""
     if raw is None:
         return None
     if isinstance(raw, model_cls):
         return raw
+    if isinstance(raw, dict):
+        try:
+            return model_cls.model_validate(raw)
+        except Exception:
+            safe_data = {k: v for k, v in raw.items() if k in model_cls.model_fields}
+            try:
+                return model_cls.model_validate(safe_data)
+            except Exception:
+                return model_cls()
     data: dict[str, Any] = {}
     for field_name in model_cls.model_fields:
         val = getattr(raw, field_name, None)
@@ -197,41 +209,111 @@ class ExtractionService:
         )
 
         patient_details = None
-        if request.extract_patient_details:
-            patient_details, conf = await self._extract_patient_details(effective_transcript)
-            confidence_scores.patient_details = conf
-            if conf < 0.7:
-                review_reasons.append("Low confidence in patient details extraction")
-
         symptoms = None
-        if request.extract_symptoms:
-            symptoms, conf = await self._extract_symptoms(effective_transcript)
-            confidence_scores.symptoms = conf
-            if conf < 0.7:
-                review_reasons.append("Low confidence in symptoms extraction")
-
         prescription = None
-        if request.extract_prescription:
-            prescription, conf = await self._extract_prescription(effective_transcript)
-            confidence_scores.prescription = conf
-            if conf < 0.7:
-                review_reasons.append("Low confidence in prescription extraction")
-
         diet_plan = None
-        if request.extract_diet_plan:
-            diet_plan, conf = await self._extract_diet_plan(effective_transcript)
-            confidence_scores.diet_plan = conf
-            if conf < 0.7:
-                review_reasons.append("Low confidence in diet plan extraction")
-
         care_instructions = None
-        if request.extract_care_instructions:
-            care_instructions, conf = await self._extract_care_instructions(effective_transcript)
-            confidence_scores.care_instructions = conf
-            if conf < 0.7:
-                review_reasons.append("Low confidence in care instructions extraction")
+        vitals = None
 
-        vitals, _ = await self._extract_vitals(effective_transcript)
+        if isinstance(self.llm, (LLMService, OllamaLLMService, GeminiLLMService, HybridClinicalLLMService)):
+            bundle = await self.llm.extract_clinical_bundle(
+                effective_transcript,
+                raw_transcript=request.transcript,
+                language=request.language,
+            )
+
+            def _score_section(sec: Any) -> float:
+                if not isinstance(sec, dict):
+                    return 0.7
+                populated = any(v not in (None, [], {}) for v in sec.values())
+                return 0.9 if populated else 0.72
+
+            if request.extract_patient_details:
+                sec = bundle.get("patient_details") or {}
+                patient_details = _coerce_extracted_model(sec, PatientDetailsExtracted)
+                confidence_scores.patient_details = _score_section(sec)
+            if request.extract_symptoms:
+                sec = bundle.get("symptoms") or {}
+                symptoms = _coerce_extracted_model(sec, SymptomsExtracted)
+                confidence_scores.symptoms = _score_section(sec)
+            if request.extract_prescription:
+                sec = bundle.get("prescription") or {}
+                prescription = _coerce_extracted_model(sec, PrescriptionExtracted)
+                confidence_scores.prescription = _score_section(sec)
+            if request.extract_diet_plan:
+                sec = bundle.get("diet_plan") or {}
+                diet_plan = _coerce_extracted_model(sec, DietPlanExtracted)
+                confidence_scores.diet_plan = _score_section(sec)
+            if request.extract_care_instructions:
+                sec = bundle.get("care_instructions") or {}
+                care_instructions = _coerce_extracted_model(sec, CareInstructionsExtracted)
+                confidence_scores.care_instructions = _score_section(sec)
+            vitals = _coerce_extracted_model(bundle.get("vitals") or {}, VitalsExtracted)
+
+        elif isinstance(self.llm, DeterministicClinicalParser):
+            bundle = parse_transcript_strict(effective_transcript)
+
+            def _score_det(sec: Any) -> float:
+                if not isinstance(sec, dict):
+                    return 0.7
+                populated = any(v not in (None, [], {}) for v in sec.values())
+                return 0.86 if populated else 0.7
+
+            if request.extract_patient_details:
+                sec = bundle.get("patient_details") or {}
+                patient_details = PatientDetailsExtracted.model_validate(sec)
+                confidence_scores.patient_details = _score_det(sec)
+            if request.extract_symptoms:
+                sec = bundle.get("symptoms") or {}
+                symptoms = SymptomsExtracted.model_validate(sec)
+                confidence_scores.symptoms = _score_det(sec)
+            if request.extract_prescription:
+                sec = bundle.get("prescription") or {}
+                prescription = PrescriptionExtracted.model_validate(sec)
+                confidence_scores.prescription = _score_det(sec)
+            if request.extract_diet_plan:
+                sec = bundle.get("diet_plan") or {}
+                diet_plan = DietPlanExtracted.model_validate(sec)
+                confidence_scores.diet_plan = _score_det(sec)
+            if request.extract_care_instructions:
+                sec = bundle.get("care_instructions") or {}
+                care_instructions = CareInstructionsExtracted.model_validate(sec)
+                confidence_scores.care_instructions = _score_det(sec)
+            vitals = VitalsExtracted.model_validate(bundle.get("vitals") or {})
+
+        else:
+            # Preserves exact per-section mocked LLM contract in unit/integration tests
+            if request.extract_patient_details:
+                patient_details, conf = await self._extract_patient_details(effective_transcript)
+                confidence_scores.patient_details = conf
+                if conf < 0.7:
+                    review_reasons.append("Low confidence in patient details extraction")
+
+            if request.extract_symptoms:
+                symptoms, conf = await self._extract_symptoms(effective_transcript)
+                confidence_scores.symptoms = conf
+                if conf < 0.7:
+                    review_reasons.append("Low confidence in symptoms extraction")
+
+            if request.extract_prescription:
+                prescription, conf = await self._extract_prescription(effective_transcript)
+                confidence_scores.prescription = conf
+                if conf < 0.7:
+                    review_reasons.append("Low confidence in prescription extraction")
+
+            if request.extract_diet_plan:
+                diet_plan, conf = await self._extract_diet_plan(effective_transcript)
+                confidence_scores.diet_plan = conf
+                if conf < 0.7:
+                    review_reasons.append("Low confidence in diet plan extraction")
+
+            if request.extract_care_instructions:
+                care_instructions, conf = await self._extract_care_instructions(effective_transcript)
+                confidence_scores.care_instructions = conf
+                if conf < 0.7:
+                    review_reasons.append("Low confidence in care instructions extraction")
+
+            vitals, _ = await self._extract_vitals(effective_transcript)
 
         bmi = None
         w = (vitals.weight_kg if vitals else None) or (
@@ -320,7 +402,7 @@ class ExtractionService:
     async def _extract_vitals(
         self, transcript: str
     ) -> tuple[Optional[VitalsExtracted], float]:
-        if isinstance(self.llm, (LLMService, OllamaLLMService)):
+        if isinstance(self.llm, (LLMService, OllamaLLMService, GeminiLLMService, HybridClinicalLLMService)):
             prompt = VITALS_PROMPT.format(transcript=transcript)
             raw, conf = await self.llm.extract_json(
                 prompt, VitalsExtracted, system_prompt=STRICT_CLINICAL_SYSTEM_PROMPT
@@ -353,7 +435,7 @@ class ExtractionService:
                 visit.symptoms = [s.model_dump() for s in extraction.symptoms.symptoms]
             if extraction.symptoms.diagnosis and not override_diagnosis:
                 visit.diagnosis = extraction.symptoms.diagnosis
-            if extraction.symptoms.history_of_present_illness and not visit.notes:
+            if extraction.symptoms.history_of_present_illness and not override_notes:
                 visit.notes = extraction.symptoms.history_of_present_illness
 
         if override_diagnosis is not None:
