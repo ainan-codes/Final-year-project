@@ -114,105 +114,105 @@ const CLINICAL_DRUG_PRESETS: Array<{
   duration: string;
   route: string;
 }> = [
-  {
-    category: "Fever & Pain",
-    chipLabel: "+ Tab. Dolo 650mg",
-    name: "Tab. Dolo 650mg",
-    generic: "Paracetamol 650mg",
-    hindi_name: "डोलो 650 मि.ग्रा.",
-    dosage: "1 Tablet",
-    frequency: "TDS [ 1 - 1 - 1 ]",
-    times_per_day: 3,
-    timing: "After Meals",
-    timing_hindi: "भोजन के बाद",
-    duration: "5 Days",
-    route: "Oral",
-  },
-  {
-    category: "Fever & Pain",
-    chipLabel: "+ Tab. Combiflam",
-    name: "Tab. Combiflam",
-    generic: "Ibuprofen 400mg + Paracetamol 325mg",
-    hindi_name: "कॉम्बिफ़्लैम टैबलेट",
-    dosage: "1 Tablet",
-    frequency: "BD [ 1 - 0 - 1 ]",
-    times_per_day: 2,
-    timing: "After Meals",
-    timing_hindi: "भोजन के बाद",
-    duration: "3 Days",
-    route: "Oral",
-  },
-  {
-    category: "Antibiotics",
-    chipLabel: "+ Tab. Azithromycin 500mg",
-    name: "Tab. Azithromycin 500mg",
-    generic: "Azithromycin 500mg",
-    hindi_name: "एज़िथ्रोमाइसिन 500 मि.ग्रा.",
-    dosage: "1 Tablet",
-    frequency: "OD [ 0 - 0 - 1 ]",
-    times_per_day: 1,
-    timing: "After Meals",
-    timing_hindi: "भोजन के बाद",
-    duration: "3 Days",
-    route: "Oral",
-  },
-  {
-    category: "Antibiotics",
-    chipLabel: "+ Tab. Augmentin 625",
-    name: "Tab. Augmentin 625 Duo",
-    generic: "Amoxicillin 500mg + Clavulanic Acid 125mg",
-    hindi_name: "ऑगमेंटिन 625 डुओ",
-    dosage: "1 Tablet",
-    frequency: "BD [ 1 - 0 - 1 ]",
-    times_per_day: 2,
-    timing: "After Meals",
-    timing_hindi: "भोजन के बाद",
-    duration: "5 Days",
-    route: "Oral",
-  },
-  {
-    category: "Gastro",
-    chipLabel: "+ Cap. Pan 40mg",
-    name: "Cap. Pan 40mg",
-    generic: "Pantoprazole 40mg",
-    hindi_name: "पैन 40 कैप्सूल",
-    dosage: "1 Capsule",
-    frequency: "OD [ 1 - 0 - 0 ]",
-    times_per_day: 1,
-    timing: "Empty Stomach",
-    timing_hindi: "सुबह खाली पेट",
-    duration: "5 Days",
-    route: "Oral",
-  },
-  {
-    category: "Respiratory",
-    chipLabel: "+ Tab. Monticope",
-    name: "Tab. Monticope",
-    generic: "Levocetirizine 5mg + Montelukast 10mg",
-    hindi_name: "मॉन्टीकोप टैबलेट",
-    dosage: "1 Tablet",
-    frequency: "OD [ 0 - 0 - 1 ]",
-    times_per_day: 1,
-    timing: "At Bedtime",
-    timing_hindi: "रात को सोने से पहले",
-    duration: "7 Days",
-    route: "Oral",
-  },
-  {
-    category: "Chronic",
-    chipLabel: "+ Tab. Telma 40mg",
-    name: "Tab. Telma 40mg",
-    generic: "Telmisartan 40mg",
-    hindi_name: "टेल्मा 40 मि.ग्रा.",
-    dosage: "1 Tablet",
-    frequency: "OD [ 1 - 0 - 0 ]",
-    times_per_day: 1,
-    timing: "After Meals",
-    timing_hindi: "सुबह नाश्ते के बाद",
-    duration: "1 Month",
-    route: "Oral",
-  },
-];
+    {
+      category: "Fever & Pain",
+      chipLabel: "+ Tab. Dolo 650mg",
+      name: "Tab. Dolo 650mg",
+      generic: "Paracetamol 650mg",
+      hindi_name: "डोलो 650 मि.ग्रा.",
+      dosage: "1 Tablet",
+      frequency: "TDS [ 1 - 1 - 1 ]",
+      times_per_day: 3,
+      timing: "After Meals",
+      timing_hindi: "भोजन के बाद",
+      duration: "5 Days",
+      route: "Oral",
+    },
+    {
+      category: "Fever & Pain",
+      chipLabel: "+ Tab. Combiflam",
+      name: "Tab. Combiflam",
+      generic: "Ibuprofen 400mg + Paracetamol 325mg",
+      hindi_name: "कॉम्बिफ़्लैम टैबलेट",
+      dosage: "1 Tablet",
+      frequency: "BD [ 1 - 0 - 1 ]",
+      times_per_day: 2,
+      timing: "After Meals",
+      timing_hindi: "भोजन के बाद",
+      duration: "3 Days",
+      route: "Oral",
+    },
+    {
+      category: "Antibiotics",
+      chipLabel: "+ Tab. Azithromycin 500mg",
+      name: "Tab. Azithromycin 500mg",
+      generic: "Azithromycin 500mg",
+      hindi_name: "एज़िथ्रोमाइसिन 500 मि.ग्रा.",
+      dosage: "1 Tablet",
+      frequency: "OD [ 0 - 0 - 1 ]",
+      times_per_day: 1,
+      timing: "After Meals",
+      timing_hindi: "भोजन के बाद",
+      duration: "3 Days",
+      route: "Oral",
+    },
+    {
+      category: "Antibiotics",
+      chipLabel: "+ Tab. Augmentin 625",
+      name: "Tab. Augmentin 625 Duo",
+      generic: "Amoxicillin 500mg + Clavulanic Acid 125mg",
+      hindi_name: "ऑगमेंटिन 625 डुओ",
+      dosage: "1 Tablet",
+      frequency: "BD [ 1 - 0 - 1 ]",
+      times_per_day: 2,
+      timing: "After Meals",
+      timing_hindi: "भोजन के बाद",
+      duration: "5 Days",
+      route: "Oral",
+    },
+    {
+      category: "Gastro",
+      chipLabel: "+ Cap. Pan 40mg",
+      name: "Cap. Pan 40mg",
+      generic: "Pantoprazole 40mg",
+      hindi_name: "पैन 40 कैप्सूल",
+      dosage: "1 Capsule",
+      frequency: "OD [ 1 - 0 - 0 ]",
+      times_per_day: 1,
+      timing: "Empty Stomach",
+      timing_hindi: "सुबह खाली पेट",
+      duration: "5 Days",
+      route: "Oral",
+    },
+    {
+      category: "Respiratory",
+      chipLabel: "+ Tab. Monticope",
+      name: "Tab. Monticope",
+      generic: "Levocetirizine 5mg + Montelukast 10mg",
+      hindi_name: "मॉन्टीकोप टैबलेट",
+      dosage: "1 Tablet",
+      frequency: "OD [ 0 - 0 - 1 ]",
+      times_per_day: 1,
+      timing: "At Bedtime",
+      timing_hindi: "रात को सोने से पहले",
+      duration: "7 Days",
+      route: "Oral",
+    },
+    {
+      category: "Chronic",
+      chipLabel: "+ Tab. Telma 40mg",
+      name: "Tab. Telma 40mg",
+      generic: "Telmisartan 40mg",
+      hindi_name: "टेल्मा 40 मि.ग्रा.",
+      dosage: "1 Tablet",
+      frequency: "OD [ 1 - 0 - 0 ]",
+      times_per_day: 1,
+      timing: "After Meals",
+      timing_hindi: "सुबह नाश्ते के बाद",
+      duration: "1 Month",
+      route: "Oral",
+    },
+  ];
 
 const PRESET_CATEGORIES = ["All", "Fever & Pain", "Antibiotics", "Respiratory", "Gastro", "Chronic"];
 
@@ -243,6 +243,68 @@ const TIMING_PILLS = [
 ];
 
 const DURATION_PILLS = ["3 Days", "5 Days", "7 Days", "10 Days", "14 Days", "1 Month", "SOS"];
+
+function resolveMedicationSlots(med: ReportMedication) {
+  const combined = `${med.frequency || ""} ${med.timing || ""} ${med.special_instructions || med.instructions || ""}`.toLowerCase();
+  const rel = (med.relation_to_food || "").toLowerCase();
+  const tpd = Number(med.times_per_day || 0);
+  let morning = false;
+  let afternoon = false;
+  let evening = false;
+  let night = false;
+  let asNeeded = false;
+
+  const m4 = combined.match(/(?<!\d)(\d+)\s*[-/]\s*(\d+)\s*[-/]\s*(\d+)\s*[-/]\s*(\d+)(?!\d)/);
+  const m3 = combined.match(/(?<!\d)(\d+)\s*[-/]\s*(\d+)\s*[-/]\s*(\d+)(?!\d)/);
+
+  if (m4) {
+    morning = Number(m4[1]) > 0;
+    afternoon = Number(m4[2]) > 0;
+    evening = Number(m4[3]) > 0;
+    night = Number(m4[4]) > 0;
+  } else if (m3) {
+    morning = Number(m3[1]) > 0;
+    afternoon = Number(m3[2]) > 0;
+    night = Number(m3[3]) > 0;
+  } else {
+    const mWord = /\b(morning|breakfast|subah|ravile|am)\b|सुबह|नाश्त/.test(combined) || rel === "empty_stomach" || combined.includes("empty stomach");
+    const aWord = /\b(afternoon|lunch|noon|midday|uchakku|dopahar)\b|दोपहर/.test(combined);
+    const eWord = /\b(evening|shaam|sham)\b|शाम/.test(combined);
+    const nWord = /\b(night|bedtime|bed\s*time|sleep|dinner|hs|raat|raathri|pm)\b|रात|सोने/.test(combined);
+
+    if (mWord || aWord || eWord || nWord) {
+      morning = mWord;
+      afternoon = aWord;
+      evening = eWord;
+      night = nWord;
+      const cnt = Number(morning) + Number(afternoon) + Number(evening) + Number(night);
+      if (tpd === 2 && /\b(twice|bd|two\s+times)\b/.test(combined) && cnt < 2) {
+        morning = true;
+        night = true;
+      } else if (tpd === 3 && /\b(thrice|tds|tid|three\s+times)\b/.test(combined) && cnt < 3) {
+        morning = true;
+        afternoon = true;
+        night = true;
+      } else if (tpd >= 4 && /\b(qid|four\s+times)\b/.test(combined)) {
+        morning = afternoon = evening = night = true;
+      }
+    } else if (/\b(sos|as\s+needed|when\s+needed|when\s+required|prn)\b/.test(combined) && !/\b(od|bd|tds|tid|qid|once|twice|thrice|daily)\b/.test(combined)) {
+      asNeeded = true;
+    } else if (tpd >= 4 || /\b(qid|four\s+times)\b/.test(combined)) {
+      morning = afternoon = evening = night = true;
+    } else if (tpd === 3 || /\b(tds|tid|thrice|three\s+times)\b/.test(combined)) {
+      morning = afternoon = night = true;
+    } else if (tpd === 2 || /\b(bd|twice|two\s+times)\b/.test(combined)) {
+      morning = night = true;
+    } else if (/\bhs\b/.test(combined)) {
+      night = true;
+    } else if (tpd === 1 || /\b(od|once|daily|every\s*day)\b/.test(combined)) {
+      morning = true;
+    }
+  }
+
+  return { morning, afternoon, evening, night, asNeeded };
+}
 
 export default function ReportDetailPage() {
   const params = useParams();
@@ -298,10 +360,10 @@ export default function ReportDetailPage() {
         vitals: formatVitalsForInput(report.vitals),
         medications: Array.isArray(report.medications)
           ? report.medications.map((m) => ({
-              ...m,
-              duration: m.duration || (m.duration_days ? `${m.duration_days} Days` : ""),
-              timing_hindi: m.timing_hindi || m.instructions_hindi || "",
-            }))
+            ...m,
+            duration: m.duration || (m.duration_days ? `${m.duration_days} Days` : ""),
+            timing_hindi: m.timing_hindi || m.instructions_hindi || "",
+          }))
           : [],
         dietary_advice: report.dietary_advice || "",
         care_instructions: report.care_instructions || "",
@@ -894,14 +956,47 @@ export default function ReportDetailPage() {
                     key={med.id || idx}
                     className="p-4 rounded-lg border border-border bg-background space-y-3"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono text-xs font-bold text-primary">
                           #{idx + 1}
                         </span>
                         <span className="text-xs font-semibold text-foreground">
                           {med.name || "New Medication"}
                         </span>
+                        {(() => {
+                          const slots = resolveMedicationSlots(med);
+                          return (
+                            <span className="inline-flex items-center gap-1 ml-1" title="Morning / Afternoon / Evening / Night">
+                              {(
+                                [
+                                  ["M", "Morning", slots.morning],
+                                  ["A", "Afternoon", slots.afternoon],
+                                  ["E", "Evening", slots.evening],
+                                  ["N", "At Night", slots.night],
+                                ] as const
+                              ).map(([code, title, active]) => (
+                                <span
+                                  key={code}
+                                  title={title}
+                                  className={cn(
+                                    "px-1.5 py-0.5 rounded font-mono text-[10px] font-bold border",
+                                    active
+                                      ? "bg-primary text-primary-foreground border-primary"
+                                      : "bg-muted/40 text-muted-foreground border-border"
+                                  )}
+                                >
+                                  {code}
+                                </span>
+                              ))}
+                              {slots.night && (
+                                <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-semibold">
+                                  Night Box
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <div className="flex items-center gap-1">
@@ -1104,6 +1199,57 @@ export default function ReportDetailPage() {
                 ))
               )}
             </div>
+
+            {(formData.medications || []).length > 0 && (
+              <div className="pt-2 border-t border-border/70">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                  Live Daily Schedule Boxes (Morning / Afternoon / Evening / At Night)
+                </p>
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                  {(
+                    [
+                      ["morning", "Morning"],
+                      ["afternoon", "Afternoon"],
+                      ["evening", "Evening"],
+                      ["night", "At Night"],
+                    ] as const
+                  ).map(([slotKey, slotTitle]) => {
+                    const slotMeds = (formData.medications || []).filter((m) => resolveMedicationSlots(m)[slotKey]);
+                    return (
+                      <div
+                        key={slotKey}
+                        className={cn(
+                          "rounded-lg border p-2.5 text-xs space-y-1.5",
+                          slotKey === "night" && slotMeds.length > 0
+                            ? "border-primary bg-primary/5"
+                            : "border-border bg-background/70"
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-foreground">{slotTitle}</span>
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                            {slotMeds.length}
+                          </span>
+                        </div>
+                        {slotMeds.length > 0 ? (
+                          <ul className="space-y-1">
+                            {slotMeds.map((sm, sIdx) => (
+                              <li key={sm.id || sIdx} className="text-[11px] leading-snug">
+                                <span className="font-semibold text-foreground">{sm.name || "Medication"}</span>
+                                {sm.dosage ? <span className="text-muted-foreground"> • {sm.dosage}</span> : null}
+                                {sm.timing ? <span className="text-primary block text-[10px]">{sm.timing}</span> : null}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-[11px] italic text-muted-foreground">No tablet scheduled</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </Card>
 
           {/* Investigations, Follow-up, Diet, Care */}
