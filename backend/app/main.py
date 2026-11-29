@@ -76,13 +76,25 @@ app = FastAPI(
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestLoggingMiddleware)
 
-# Configure CORS
+# Configure CORS safely (explicit dev/configured origins; avoid wildcard with credentials)
+_dev_cors_origins = list(
+    dict.fromkeys(
+        [
+            *settings.cors_origins_list,
+            settings.FRONTEND_URL.rstrip("/"),
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:3001",
+            "http://127.0.0.1:3001",
+        ]
+    )
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if settings.DEBUG else settings.cors_origins_list,
+    allow_origins=_dev_cors_origins if settings.DEBUG else settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "Cache-Control"],
 )
 
 # Include API routes
