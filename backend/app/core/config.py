@@ -54,14 +54,22 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # External APIs / Local LLM
+    # External APIs / Local LLM (cascade order configurable via LLM_PROVIDER_ORDER)
     GROQ_API_KEY: Optional[str] = None
+    GROQ_API_KEYS: str = ""  # Optional comma/space-separated Groq API keys for failover rotation
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
+    GROQ_WHISPER_MODEL: str = "whisper-large-v3"
+    GEMINI_API_KEY: Optional[str] = None
+    GEMINI_API_KEYS: str = ""  # Optional comma/space-separated Gemini API keys (2-3 backup keys supported)
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     GOOGLE_APPLICATION_CREDENTIALS: Optional[str] = None
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.2:3b"
+    LLM_PROVIDER_ORDER: str = "ollama,groq,gemini,deterministic"
 
     # Open-Source Whisper Settings
-    WHISPER_MODEL: str = "base"  # tiny, base, small, medium, large, large-v3 (auto-upgrades to small on CUDA GPU)
+    WHISPER_MODEL: str = "base"  # tiny, base, small, medium, large, large-v3 (auto-upgrades on stronger hardware)
+    WHISPER_AUTO_UPGRADE: bool = True  # Upgrade default 'base' to 'small'/'medium' on CUDA GPU / high-core CPU
     WHISPER_STREAM_MODEL: str = "tiny"  # ultra-fast model for low-latency CPU live streaming
     WHISPER_DEVICE: str = "auto"  # auto, cuda, cpu
     WHISPER_COMPUTE_TYPE: str = "int8"  # auto, float16, int8, int8_float32
@@ -106,6 +114,43 @@ class Settings(BaseSettings):
     def cors_origins_list(self) -> list[str]:
         """Get CORS origins as a list."""
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @staticmethod
+    def _split_csv_tokens(primary: Optional[str], extra: str) -> list[str]:
+        import re
+
+        tokens: list[str] = []
+        if primary and primary.strip():
+            tokens.append(primary.strip())
+        for part in re.split(r"[\s,;]+", extra or ""):
+            clean = part.strip()
+            if clean and clean not in tokens:
+                tokens.append(clean)
+        return tokens
+
+    @property
+    def groq_api_keys_list(self) -> list[str]:
+        """All configured Groq API keys in failover rotation order."""
+        return self._split_csv_tokens(self.GROQ_API_KEY, self.GROQ_API_KEYS)
+
+    @property
+    def gemini_api_keys_list(self) -> list[str]:
+        """All configured Google Gemini API keys (e.g. 2-3 backup keys) in failover rotation order."""
+        return self._split_csv_tokens(self.GEMINI_API_KEY, self.GEMINI_API_KEYS)
+
+    @property
+    def llm_provider_order_list(self) -> list[str]:
+        """Ordered LLM fallback cascade (defaults to Ollama local -> Groq -> Gemini -> deterministic)."""
+        allowed = {"ollama", "groq", "gemini", "deterministic"}
+        out: list[str] = []
+        for raw in (self.LLM_PROVIDER_ORDER or "").split(","):
+            name = raw.strip().lower()
+            if name in allowed and name not in out:
+                out.append(name)
+        for req in ("ollama", "groq", "gemini", "deterministic"):
+            if req not in out:
+                out.append(req)
+        return out
 
     @property
     def is_sqlite(self) -> bool:
