@@ -221,30 +221,49 @@ class RecordingSession:
         return list(self.committed_segments) + list(self.active_tail_segments)
 
     def _extract_tail_waveform(self) -> tuple[np.ndarray, int, float]:
-        """Return (tail_float32_16k, next_cursor, total_duration_sec) without re-decoding committed audio."""
-        raw = bytes(self._audio_buffer)
-        if not raw:
+        """Return (tail_float32_16k, next_cursor, total_duration_sec) in O(tail) time for 1h+ streams."""
+        buf_len = len(self._audio_buffer)
+        if buf_len == 0:
             return np.zeros(0, dtype=np.float32), 0, 0.0
 
         if self.audio_format == "pcm16":
-            even_len = len(raw) - (len(raw) % 2)
-            tail_bytes = raw[self.committed_byte_offset:even_len]
+            even_len = buf_len - (buf_len % 2)
+            tail_bytes = bytes(self._audio_buffer[self.committed_byte_offset:even_len])
             tail_f32 = pcm16_bytes_to_float32(tail_bytes, sample_rate=self.sample_rate)
             total_dur = even_len / float(max(1, self.sample_rate) * 2)
             return tail_f32, even_len, total_dur
 
+        raw = bytes(self._audio_buffer)
         full_f32, total_dur = decode_audio_bytes_to_float32(raw, assumed_pcm_sample_rate=self.sample_rate)
         if full_f32.size <= self.committed_sample_offset:
             return np.zeros(0, dtype=np.float32), int(full_f32.size), total_dur
         tail_f32 = full_f32[self.committed_sample_offset:]
         return tail_f32, int(full_f32.size), total_dur
 
+    def _compact_committed_pcm16(self) -> None:
+        """Archive committed PCM16 bytes and prune active buffer so 1h+ streams stay in O(1) memory."""
+        if self.audio_format != "pcm16" or self.committed_byte_offset <= 0:
+            return
+        cut = min(self.committed_byte_offset, len(self._audio_buffer))
+        if cut <= 0:
+            self.committed_byte_offset = 0
+            return
+        chunk = bytes(self._audio_buffer[:cut])
+        if self.sample_rate != TARGET_SAMPLE_RATE:
+            f32 = pcm16_bytes_to_float32(chunk, sample_rate=self.sample_rate)
+            chunk = (np.clip(f32, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+        self._archived_pcm16_16k.extend(chunk)
+        del self._audio_buffer[:cut]
+        self.committed_byte_offset = 0
+        self.last_processed_bytes = max(0, self.last_processed_bytes - cut)
+
     async def transcribe_incremental(self, force_commit: bool = False) -> Optional[dict[str, Any]]:
         """
-        Transcribe un-committed rolling audio window via faster-whisper.
+        Transcribe un-committed rolling audio window via dual-tier faster-whisper.
 
-        Keeps inference time bounded during long multi-minute consultations by advancing the
-        committed cursor once a spoken utterance completes (trailing silence or >8s tail).
+        Streams ultra-fast interim drafts (~1s) while speaking and upgrades committed
+        pause/window segments cleanly with the higher-accuracy base/small model so
+        medical words, vitals, and 1h+ consultations stay accurate with minimal lag.
         """
         async with self.stt_lock:
             new_bytes_delta = len(self._audio_buffer) - self.last_processed_bytes
@@ -252,14 +271,14 @@ class RecordingSession:
 
             if not force_commit:
                 min_delta = (
-                    int(self.sample_rate * 2 * 1.4) if self.audio_format == "pcm16" else 16000
+                    int(self.sample_rate * 2 * 1.6) if self.audio_format == "pcm16" else 16000
                 )
-                if new_bytes_delta < min_delta or elapsed_since < 1.25:
+                if new_bytes_delta < min_delta or elapsed_since < 1.5:
                     return None
 
             tail_f32, next_cursor, _ = self._extract_tail_waveform()
             tail_secs = float(tail_f32.size) / float(TARGET_SAMPLE_RATE)
-            if tail_secs < (0.2 if force_commit else 0.85):
+            if tail_secs < (0.2 if force_commit else 0.9):
                 return None
 
             self.last_processed_bytes = len(self._audio_buffer)
@@ -270,9 +289,18 @@ class RecordingSession:
                 if tail_secs >= 2.0 or force_commit:
                     if self.audio_format == "pcm16":
                         self.committed_byte_offset = next_cursor
+                        self._compact_committed_pcm16()
                     else:
                         self.committed_sample_offset = next_cursor
                 return None
+
+            trailing_window = tail_f32[-int(TARGET_SAMPLE_RATE * 0.45):] if tail_f32.size >= 7200 else np.zeros(0, dtype=np.float32)
+            trailing_silent = trailing_window.size > 0 and compute_rms(trailing_window) < 0.0045
+            is_commit_boundary = bool(
+                force_commit or (tail_secs >= 6.5) or (tail_secs >= 2.2 and trailing_silent)
+            )
+            # Use fast tiny stream model for interim live previews; upgrade to base/small on commit boundaries
+            use_fast_draft = (not is_commit_boundary) and tail_secs <= 12.0
 
             stt = get_stt_service(self.language)
             self.is_transcribing = True
@@ -281,13 +309,14 @@ class RecordingSession:
                     tail_f32,
                     language=self.language,
                     beam_size=1,
-                    is_final=force_commit,
+                    is_final=is_commit_boundary,
+                    streaming=use_fast_draft,
                 )
             finally:
                 self.is_transcribing = False
 
             self.last_engine = result.engine
-            if result.language:
+            if result.language and result.language not in {"auto", "hinglish"}:
                 self.detected_language = result.language
 
             archived_sec = len(self._archived_pcm16_16k) / float(TARGET_SAMPLE_RATE * 2)
@@ -317,19 +346,14 @@ class RecordingSession:
                         "start": round(offset_sec, 2),
                         "end": round(offset_sec + tail_secs, 2),
                         "confidence": round(result.confidence or 0.9, 3),
-                        "is_final": force_commit,
+                        "is_final": is_commit_boundary,
                         "language": result.language or self.detected_language,
                     }
                 ]
 
-            # Check trailing 500ms RMS to see if speaker paused cleanly, or window exceeds 8.5s
-            trailing_window = tail_f32[-int(TARGET_SAMPLE_RATE * 0.5):] if tail_f32.size >= 8000 else np.zeros(0, dtype=np.float32)
-            trailing_silent = trailing_window.size > 0 and compute_rms(trailing_window) < 0.0045
-            should_commit = force_commit or (
-                tail_text and (tail_secs >= 8.5 or (tail_secs >= 2.2 and trailing_silent))
-            )
+            should_commit = bool(is_commit_boundary and tail_text)
 
-            if should_commit and tail_text:
+            if should_commit:
                 for seg in adjusted_segs:
                     seg["is_final"] = True
                     self.committed_segments.append(seg)
@@ -337,6 +361,7 @@ class RecordingSession:
                 self.active_tail_text = ""
                 if self.audio_format == "pcm16":
                     self.committed_byte_offset = next_cursor
+                    self._compact_committed_pcm16()
                 else:
                     self.committed_sample_offset = next_cursor
             else:
@@ -546,7 +571,7 @@ class RecordingService:
                 stt_service = get_stt_service(session.language)
                 result = await stt_service.transcribe_audio(audio_bytes, session.language)
                 session.last_engine = result.engine
-                if result.language:
+                if result.language and result.language not in {"auto", "hinglish"}:
                     session.detected_language = result.language
                 if result.text:
                     transcript = result.text.strip()
@@ -562,11 +587,16 @@ class RecordingService:
         # Optional translation ONLY if Google Cloud credentials exist (never overwrite with mock!)
         if transcript and session.language != "en" and settings.GOOGLE_APPLICATION_CREDENTIALS:
             translation_service = get_translation_service()
-            translated = await translation_service.translate_to_english(
-                transcript, session.language
-            )
-            if translated.get("translated_text"):
-                transcript = translated["translated_text"]
+            source_lang: Optional[str] = session.language
+            if source_lang in {"auto", "hinglish"}:
+                langs = session.detected_languages
+                source_lang = langs[0] if len(langs) == 1 else None
+            if source_lang != "en":
+                translated = await translation_service.translate_to_english(
+                    transcript, source_lang
+                )
+                if translated.get("translated_text"):
+                    transcript = translated["translated_text"]
 
         recording_record = Recording(
             visit_id=session.visit_id,
