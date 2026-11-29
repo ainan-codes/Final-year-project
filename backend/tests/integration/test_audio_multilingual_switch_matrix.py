@@ -518,8 +518,9 @@ def test_websocket_midstream_language_rate_format_pause_and_silence_switching(
             (FIXTURES_DIR / "hi_bukhar_rx.wav").read_bytes(), 48000
         )[: 48000 * 2 * 6]
         hinglish_wav = (FIXTURES_DIR / "hinglish_mix_rx.wav").read_bytes()
+        ws_token = headers["Authorization"].split()[-1]
 
-        with tc.websocket_connect(f"/api/v1/recording/ws/{session_id}") as ws:
+        with tc.websocket_connect(f"/api/v1/recording/ws/{session_id}?token={ws_token}") as ws:
             # Malformed JSON must error gracefully without dropping socket
             ws.send_text("{not-valid-json")
             assert ws.receive_json()["type"] == "error"
