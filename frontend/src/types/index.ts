@@ -160,12 +160,15 @@ export interface EngineStatus {
   stt_engine: string;
   stt_model: string;
   stt_stream_model?: string;
+  local_model?: string;
+  local_device?: string;
   cached_models?: string[];
   device: string;
   compute_type?: string;
   cpu_threads?: number;
   model_loaded: boolean;
   groq_configured?: boolean;
+  groq_whisper_model?: string;
   offline_ready?: boolean;
   ffmpeg_available?: boolean;
   extractor_engine?: string;
@@ -189,6 +192,7 @@ export interface RecordingStopResult {
   audio_url?: string;
   transcript?: string;
   detected_language?: string;
+  detected_languages?: string[];
   duration_seconds: number;
   status: string;
 }
