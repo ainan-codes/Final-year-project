@@ -154,13 +154,15 @@ export function Header() {
             className="hidden xl:flex items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0"
             title={
               engineStatus
-                ? `STT: ${engineStatus.stt_engine} (${engineStatus.stt_model}, ${engineStatus.device})`
+                ? `STT: ${engineStatus.stt_engine} (${engineStatus.stt_model}, ${engineStatus.device})${
+                    engineStatus.local_model ? ` • Offline fallback: ${engineStatus.local_model}` : ""
+                  }`
                 : "Backend speech status"
             }
           >
             <span
               className={`h-2 w-2 rounded-full ${
-                engineStatus?.model_loaded
+                engineStatus?.model_loaded || engineStatus?.device === "cloud"
                   ? "bg-emerald-600 dark:bg-emerald-400"
                   : engineStatus
                   ? "bg-amber-500"
@@ -170,7 +172,7 @@ export function Header() {
             <Cpu className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             <span className="font-mono text-[11px] text-foreground">
               {engineStatus
-                ? `Whisper ${engineStatus.stt_model} (${engineStatus.device})`
+                ? `Whisper ${engineStatus.stt_model} (${engineStatus.device.toUpperCase()})`
                 : "Local Demo Mode"}
             </span>
           </div>
