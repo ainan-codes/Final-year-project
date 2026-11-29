@@ -122,6 +122,22 @@ npm test
 
 ---
 
+## Presentation & Stronger Laptop Hardware / Failover Setup
+
+For live demos on a GPU or multi-core presentation laptop, MediNote-AI cascades automatically across local and cloud tiers:
+
+1. **Speech-to-Text (`WHISPER_AUTO_UPGRADE=true`)**:
+   - **On a CUDA GPU laptop**: `WHISPER_MODEL=base` automatically upgrades to **`medium`** (`medium` / `small` local `faster-whisper`) for fast high-accuracy clinical dictation.
+   - **On 8+ core CPUs**: automatically upgrades `base` to **`small`**.
+   - **With `GROQ_API_KEY` / `GROQ_API_KEYS`**: uses `whisper-large-v3` / `whisper-large-v3-turbo` with automatic chunking (supports 1-hour+ recordings) and seamless local Whisper fallback per chunk.
+2. **Clinical Extraction Cascade (`LLM_PROVIDER_ORDER=ollama,groq,gemini,deterministic`)**:
+   - **Local LLM first (Ollama)**: Install [Ollama](https://ollama.com) and run `ollama pull llama3.2:3b` (or `qwen2.5:7b` / `llama3.1:8b` on stronger laptops).
+   - **Groq Cloud failover**: Add one or more keys in `GROQ_API_KEY` / `GROQ_API_KEYS`.
+   - **Gemini failover**: Add 2–3 comma-separated Google Gemini keys in `GEMINI_API_KEYS` (rotates automatically on `429`/quota errors across `gemini-2.5-flash` / `gemini-2.0-flash`).
+   - **Offline safety net**: `DeterministicClinicalParser` guarantees zero hallucinations and 100% continuity if all external APIs are offline.
+
+---
+
 ## Optional: Docker & PostgreSQL Production Stack
 
 Docker (`docker-compose.yml` + `backend/requirements-optional.txt`) is optional and intended only for containerized deployments with PostgreSQL, Redis, MinIO, and WeasyPrint:
