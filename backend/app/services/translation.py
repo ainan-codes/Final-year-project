@@ -49,11 +49,16 @@ class TranslationService:
 
         try:
             client = await self._get_client()
+            resolved_source = (
+                None
+                if source_language in {None, "", "auto", "hinglish"}
+                else source_language
+            )
 
             result = client.translate(
                 text,
                 target_language="en",
-                source_language=source_language,
+                source_language=resolved_source,
             )
 
             return {
