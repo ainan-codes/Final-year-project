@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRecordingStore } from "@/stores/recordingStore";
-import { recordingApi } from "@/lib/api";
+import { getStoredToken, recordingApi } from "@/lib/api";
 
 interface UseRecordingOptions {
   patientId: string;
@@ -99,6 +99,10 @@ export function useRecording({
         const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
         const host = window.location.hostname;
         wsUrl = `${protocol}//${host}:8000${wsUrl.startsWith("/") ? "" : "/"}${wsUrl}`;
+      }
+      const token = typeof getStoredToken === "function" ? getStoredToken() : null;
+      if (token && !wsUrl.includes("token=")) {
+        wsUrl += `${wsUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`;
       }
       wsRef.current = new WebSocket(wsUrl);
 
