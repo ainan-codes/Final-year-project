@@ -51,7 +51,7 @@ cd Final-year-project
   ```powershell
   .\start-local.ps1
   ```
-  *(Or double-click `start-local.bat`)*
+  *(Or double-click `start-local.bat`. On a fresh presentation laptop, run `.\start-local.ps1 -InstallOllama` or `.\start-local.ps1 -OllamaModel qwen2.5:7b` to auto-start Ollama and pull the local LLM.)*
 - **macOS / Linux**:
   ```bash
   chmod +x start-local.sh
@@ -145,6 +145,8 @@ Docker (`docker-compose.yml` + `backend/requirements-optional.txt`) is optional 
 ```bash
 cp .env.example .env
 docker compose up -d
+# Optional: include local Ollama container too
+docker compose --profile local-llm up -d
 docker compose exec backend alembic upgrade head
 ```
 
