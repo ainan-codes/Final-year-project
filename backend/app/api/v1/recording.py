@@ -44,7 +44,18 @@ router = APIRouter(prefix="/recording", tags=["Recording"])
 
 _TRANSCRIPTION_JOBS: dict[str, dict[str, Any]] = {}
 _TRANSCRIPTION_TASKS: set[asyncio.Task[None]] = set()
-_ALLOWED_WHISPER_MODELS = {"tiny", "base", "small", "medium", "large-v3"}
+_ALLOWED_WHISPER_MODELS = {
+    "tiny",
+    "base",
+    "small",
+    "medium",
+    "large-v3",
+    "large-v3-turbo",
+    "whisper-large-v3-turbo",
+}
+_ALLOWED_AUDIO_EXTENSIONS = {
+    ".wav", ".mp3", ".webm", ".ogg", ".m4a", ".flac", ".aac", ".mp4", ".opus", ".mpeg", ".mpga",
+}
 
 
 def _prune_old_jobs() -> None:
@@ -62,9 +73,13 @@ def _prune_old_jobs() -> None:
 async def _stream_upload_to_tempfile(file: UploadFile) -> tuple[Path, int]:
     """Stream uploaded audio cleanly to disk in 1MB chunks (supports 1-hour+ files without OOM)."""
     max_bytes = max(50, int(getattr(settings, "MAX_AUDIO_UPLOAD_MB", 1024))) * 1024 * 1024
-    suffix = Path(file.filename or "audio.wav").suffix or ".wav"
-    if len(suffix) > 10 or not suffix.startswith("."):
-        suffix = ".wav"
+    raw_name = Path(file.filename or "audio.wav").name
+    suffix = (Path(raw_name).suffix or ".wav").lower()
+    if suffix not in _ALLOWED_AUDIO_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported audio format '{suffix}'. Upload WAV, WebM, MP3, OGG, M4A, FLAC, or AAC.",
+        )
     fd, tmp_name = tempfile.mkstemp(prefix="medilab_upload_", suffix=suffix)
     tmp_path = Path(tmp_name)
     total_bytes = 0
@@ -164,7 +179,11 @@ async def start_async_transcription(
         )
 
     job_id = str(uuid4())
-    chosen_model = _normalize_model_choice(model_size) or getattr(settings, "WHISPER_MODEL", "small")
+    chosen_model = _normalize_model_choice(model_size) or (
+        "large-v3-turbo"
+        if (settings.groq_api_keys_list and not getattr(settings, "WHISPER_LOCAL_ONLY", False))
+        else getattr(settings, "WHISPER_MODEL", "base")
+    )
     job_state: dict[str, Any] = {
         "job_id": job_id,
         "doctor_id": str(current_user.id),
@@ -509,12 +528,11 @@ async def websocket_recording(
         await websocket.close(code=4004)
         return
 
-    if token:
-        user_id = verify_token(token, token_type="access")
-        if not user_id or str(session.doctor_id) != str(user_id):
-            await websocket.send_json({"type": "error", "message": "Unauthorized WebSocket recording session"})
-            await websocket.close(code=4003)
-            return
+    user_id = verify_token(token, token_type="access") if token else None
+    if not user_id or str(session.doctor_id) != str(user_id):
+        await websocket.send_json({"type": "error", "message": "Unauthorized WebSocket recording session"})
+        await websocket.close(code=4003)
+        return
 
     stt_task: Optional[asyncio.Task[None]] = None
 
