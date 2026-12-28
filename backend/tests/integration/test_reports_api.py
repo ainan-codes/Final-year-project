@@ -1,6 +1,10 @@
 """Integration tests for reports API."""
 
 import pytest
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
 from httpx import AsyncClient
 
 
@@ -131,6 +135,34 @@ class TestReportVerification:
         )
 
         assert response.status_code == 404
+
+    async def test_public_verification_checks_pdf_without_exposing_patient_data(
+        self,
+        client: AsyncClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        from app.services.report import ReportService
+
+        doctor = SimpleNamespace(name="Test clinician", hospital_name="Test clinic")
+        patient = SimpleNamespace(name="Private patient", patient_id="PRIVATE-1")
+        visit = SimpleNamespace(
+            visit_date=datetime.now(timezone.utc), patient=patient, doctor=doctor,
+            diagnosis="Private diagnosis", chief_complaint="Private complaint",
+        )
+        report = SimpleNamespace(
+            id=uuid4(), report_number="RPT-TEST-1", report_type="full", status="signed",
+            created_at=datetime.now(timezone.utc), visit=visit, checksum="a" * 64,
+        )
+        monkeypatch.setattr(ReportService, "get_report_by_number", AsyncMock(return_value=report))
+        monkeypatch.setattr(ReportService, "verify_report_checksum", AsyncMock(return_value=True))
+
+        response = await client.get("/api/v1/reports/verify/RPT-TEST-1")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["valid"] is True and data["checksum_valid"] is True
+        assert data["doctor_name"] == "Test clinician"
+        assert "patient_name" not in data and "patient_id_code" not in data
+        assert "diagnosis" not in data and "chief_complaint" not in data
 
 
 @pytest.mark.asyncio

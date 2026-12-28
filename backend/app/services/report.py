@@ -721,7 +721,7 @@ class ReportService:
             except FileNotFoundError:
                 raw = None
 
-        if raw and raw.startswith(b"%PDF"):
+        if raw and raw.startswith(b"%PDF") and report.checksum and hashlib.sha256(raw).hexdigest() == report.checksum:
             report.downloaded_at = datetime.now(timezone.utc)
             await self.db.commit()
             return raw, filename
@@ -746,9 +746,23 @@ class ReportService:
             qr_code_base64=qr_b64,
         )
         pdf_bytes = self._generate_pdf(html_content, context=context, qr_png_bytes=qr_png)
+        report.pdf_url = await self.storage.upload_report(
+            pdf_bytes, filename, content_type="application/pdf"
+        )
+        report.checksum = hashlib.sha256(pdf_bytes).hexdigest()
         report.downloaded_at = datetime.now(timezone.utc)
         await self.db.commit()
         return pdf_bytes, filename
+
+    async def verify_report_checksum(self, report: Report) -> bool:
+        """Compare stored PDF bytes to the digest saved when the report was generated."""
+        if not report.pdf_url or not report.checksum:
+            return False
+        try:
+            pdf_bytes = await self.storage.download_file(report.pdf_url)
+        except (FileNotFoundError, OSError):
+            return False
+        return pdf_bytes.startswith(b"%PDF") and hashlib.sha256(pdf_bytes).hexdigest() == report.checksum
 
     async def get_download_url(self, report_id: UUID) -> Optional[str]:
         """Get presigned or API download URL for report PDF."""

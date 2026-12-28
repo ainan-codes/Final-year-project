@@ -68,7 +68,7 @@ export default function VerifyReportPage() {
           <Card className="p-12 text-center space-y-3">
             <Loader2 className="h-8 w-8 text-primary animate-spin mx-auto" aria-hidden="true" />
             <p className="text-sm font-medium text-muted-foreground">
-              Verifying report record and SHA-256 signature...
+              Checking the stored report and its SHA-256 checksum...
             </p>
           </Card>
         ) : verificationData?.valid ? (
@@ -80,13 +80,13 @@ export default function VerifyReportPage() {
             <div className="space-y-1.5">
               <Badge variant="success" className="text-xs font-semibold py-1 px-3">
                 <ShieldCheck className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                Verified Authentic Record
+                Stored Report Verified
               </Badge>
               <h1 className="text-2xl font-bold text-foreground pt-1">
-                Prescription Verified
+                Report Verified
               </h1>
               <p className="text-xs text-muted-foreground">
-                This clinical document matches the signed record issued through MediLab.
+                The stored report matches the SHA-256 checksum recorded by MediLab.
               </p>
             </div>
 
@@ -97,15 +97,6 @@ export default function VerifyReportPage() {
                   {verificationData.report_number}
                 </dd>
               </div>
-              {verificationData.patient_name && (
-                <div className="flex justify-between items-center gap-3">
-                  <dt className="text-muted-foreground">Patient</dt>
-                  <dd className="font-semibold text-foreground">
-                    {verificationData.patient_name}
-                    {verificationData.patient_id_code ? ` (${verificationData.patient_id_code})` : ""}
-                  </dd>
-                </div>
-              )}
               {verificationData.doctor_name && (
                 <div className="flex justify-between items-center gap-3">
                   <dt className="text-muted-foreground">Issuing Clinician</dt>
@@ -120,12 +111,12 @@ export default function VerifyReportPage() {
                   </dd>
                 </div>
               )}
-              {verificationData.diagnosis && (
-                <div className="flex justify-between items-center gap-3">
-                  <dt className="text-muted-foreground">Diagnosis</dt>
-                  <dd className="font-medium text-foreground">{verificationData.diagnosis}</dd>
-                </div>
-              )}
+              <div className="flex justify-between items-center gap-3">
+                <dt className="text-muted-foreground">Signature status</dt>
+                <dd className="font-medium text-foreground">
+                  {verificationData.signed ? "Signed" : "Unsigned"}
+                </dd>
+              </div>
               {verificationData.report_type && (
                 <div className="flex justify-between items-center gap-3">
                   <dt className="text-muted-foreground">Document Type</dt>
@@ -166,12 +157,14 @@ export default function VerifyReportPage() {
             <h1 className="text-xl font-bold text-foreground">
               {errorState === "not_found"
                 ? "Record Not Found or Invalid"
-                : "Verification Service Unavailable"}
+                : verificationData ? "Report Integrity Check Failed" : "Verification Service Unavailable"}
             </h1>
             <p className="text-xs text-muted-foreground leading-relaxed">
               {errorState === "not_found"
                 ? `No valid clinical report matched identifier "${reportNumber}". Please confirm the QR code or report number.`
-                : `Unable to reach the verification server to check "${reportNumber}". Make sure the clinic server is running.`}
+                : verificationData
+                  ? `The stored PDF for "${reportNumber}" is missing or differs from its recorded checksum. Contact the issuing clinic.`
+                  : `Unable to reach the verification server to check "${reportNumber}". Make sure the clinic server is running.`}
             </p>
             <Button asChild variant="outline" className="w-full">
               <Link href="/">Back to Home</Link>

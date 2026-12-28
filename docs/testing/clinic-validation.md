@@ -79,3 +79,13 @@ All **3 / 404** backend failures are in real-audio local Whisper tests using `ti
 - Live external provider calls (Sarvam, Groq, Gemini, Ollama) were **not** exercised with real API keys in this automated validation pass.
 - Real-world clinician review remains mandatory before any generated prescription or report is used clinically.
 - The full 404-test backend run predates the final persistence migration and Sarvam endpoint changes. The focused follow-up suite covers patient, extraction, visit, and report persistence. The Sarvam endpoint remains unverified with a live key.
+
+## Follow-up validation, 2026-12-29
+
+- Long consultation and report integrity suite: `pytest -q tests/unit/test_long_consultation_and_qr_integrity.py tests/unit/test_grounded_prescriptions.py tests/integration/test_reports_api.py` passed **40/40**, including the public verification privacy case.
+- Simulated 27-chunk consultations reached the provider on every chunk for direct Groq, direct Gemini, and the hybrid fallback path. This verifies routing past the old 8- or 24-chunk limits; it does not measure clinical extraction quality for a real hour-long conversation.
+- A report integrity test accepted the original PDF and rejected modified or missing PDF bytes. The public verification endpoint test confirmed that patient name, patient ID, diagnosis, and complaint are absent from its response.
+- Frontend after the QR page changes: `tsc --noEmit` passed, `next lint` passed, `vitest run` passed **51/51**, and `next build` compiled and generated all **15/15** static pages.
+- The simulated Ollama/Groq/Gemini multi-key cascade and long-consultation integration selection passed **3/3**.
+- Local health check after restarting the updated servers: API `/health`, web `/`, and web `/verify/RPT-MISSING` each returned HTTP **200**. The missing QR page still requires a browser to call the API to show its not-found state.
+- The configured Groq and Gemini key fields in the local ignored `backend/.env` were empty during this pass. Multi-key failover was exercised with synthetic keys and mocked responses; no live provider accuracy or latency claim is made.

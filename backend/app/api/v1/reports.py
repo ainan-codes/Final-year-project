@@ -97,11 +97,11 @@ async def verify_report(
         )
 
     visit = report.visit
-    patient = visit.patient if visit else None
     doctor = visit.doctor if visit else None
 
+    checksum_valid = await service.verify_report_checksum(report)
     return {
-        "valid": True,
+        "valid": checksum_valid,
         "report_id": str(report.id),
         "report_number": report.report_number,
         "report_type": report.report_type,
@@ -109,14 +109,10 @@ async def verify_report(
         "signed": report.status == "signed",
         "generated_at": report.created_at.isoformat() if report.created_at else None,
         "visit_date": visit.visit_date.isoformat() if visit and visit.visit_date else None,
-        "patient_name": patient.name if patient else None,
-        "patient_id_code": patient.patient_id if patient else None,
         "doctor_name": doctor.name if doctor else None,
         "hospital_name": doctor.hospital_name if doctor else None,
-        "diagnosis": visit.diagnosis if visit else None,
-        "chief_complaint": visit.chief_complaint if visit else None,
         "checksum": report.checksum,
-        "checksum_valid": bool(report.checksum and len(report.checksum) == 64),
+        "checksum_valid": checksum_valid,
     }
 
 

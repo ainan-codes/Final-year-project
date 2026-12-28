@@ -1961,22 +1961,15 @@ class LLMService:
 
         clauses = filter_info["clinical_focus_lines"]
         chunks = _chunk_clinical_clauses(clauses, max_chars=5800)
-        key_count = max(1, len(settings.groq_api_keys_list))
-        max_groq_chunks = max(8, min(24, 8 * key_count))
-
         chunk_bundles: list[dict[str, Any]] = []
         total_chunks = len(chunks)
         for idx, chunk_text in enumerate(chunks):
-            if idx < max_groq_chunks:
-                prompt = FULL_CLINICAL_BUNDLE_PROMPT.format(
-                    chunk_label=f"part {idx + 1} of {total_chunks}",
-                    transcript=chunk_text,
-                )
-                data = await self._try_bundle_chunk(prompt, chunk_index=idx)
-                if isinstance(data, dict):
-                    chunk_bundles.append(data)
-                    continue
-            chunk_bundles.append(parse_transcript_strict(chunk_text))
+            prompt = FULL_CLINICAL_BUNDLE_PROMPT.format(
+                chunk_label=f"part {idx + 1} of {total_chunks}",
+                transcript=chunk_text,
+            )
+            data = await self._try_bundle_chunk(prompt, chunk_index=idx)
+            chunk_bundles.append(data if isinstance(data, dict) else parse_transcript_strict(chunk_text))
 
         return _merge_and_sanitize_clinical_bundles(
             chunk_bundles=chunk_bundles,
@@ -2155,16 +2148,12 @@ class GeminiLLMService:
         chunk_bundles: list[dict[str, Any]] = []
         total_chunks = len(chunks)
         for idx, chunk_text in enumerate(chunks):
-            if idx < 24:
-                prompt = FULL_CLINICAL_BUNDLE_PROMPT.format(
-                    chunk_label=f"part {idx + 1} of {total_chunks}",
-                    transcript=chunk_text,
-                )
-                data = await self._try_bundle_chunk(prompt, chunk_index=idx)
-                if isinstance(data, dict):
-                    chunk_bundles.append(data)
-                    continue
-            chunk_bundles.append(parse_transcript_strict(chunk_text))
+            prompt = FULL_CLINICAL_BUNDLE_PROMPT.format(
+                chunk_label=f"part {idx + 1} of {total_chunks}",
+                transcript=chunk_text,
+            )
+            data = await self._try_bundle_chunk(prompt, chunk_index=idx)
+            chunk_bundles.append(data if isinstance(data, dict) else parse_transcript_strict(chunk_text))
 
         return _merge_and_sanitize_clinical_bundles(
             chunk_bundles=chunk_bundles,
@@ -2349,10 +2338,7 @@ class HybridClinicalLLMService:
         ollama_broken = False
 
         groq_svc = LLMService() if settings.groq_api_keys_list else None
-        groq_max_chunks = max(8, min(24, 8 * max(1, len(settings.groq_api_keys_list))))
-
         gemini_svc = GeminiLLMService() if settings.gemini_api_keys_list else None
-        gemini_max_chunks = 24
 
         chunk_bundles: list[dict[str, Any]] = []
         total_chunks = len(chunks)
@@ -2379,14 +2365,14 @@ class HybridClinicalLLMService:
                             break
                         ollama_broken = True
 
-                elif provider == "groq" and groq_svc is not None and idx < groq_max_chunks:
+                elif provider == "groq" and groq_svc is not None:
                     data = await groq_svc._try_bundle_chunk(prompt, chunk_index=idx)
                     if isinstance(data, dict):
                         self.last_provider_used = f"groq-{groq_svc.model}"
                         extracted = data
                         break
 
-                elif provider == "gemini" and gemini_svc is not None and idx < gemini_max_chunks:
+                elif provider == "gemini" and gemini_svc is not None:
                     data = await gemini_svc._try_bundle_chunk(prompt, chunk_index=idx)
                     if isinstance(data, dict):
                         self.last_provider_used = f"gemini-{gemini_svc.model}"
