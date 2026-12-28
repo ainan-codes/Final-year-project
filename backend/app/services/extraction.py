@@ -107,27 +107,6 @@ Return a JSON object with:
 Conversation:
 {transcript}"""
 
-PRESCRIPTION_PROMPT = """Extract STRICTLY EVERY medication, tablet, medicine, syrup, injection, capsule that the doctor mentions or prescribes in this transcript.
-CRITICAL RULES:
-- Extract EVERY medicine name you hear (Paracetamol, Cialis, Dolo, Crocin, Aspirin, etc.)
-- Include dosage like "500mg", "10mg", "one tablet", "two tablets"  
-- Extract frequency like "twice daily", "three times", "every 6 hours", "morning-evening"
-- Extract duration like "5 days", "one week", "until symptoms resolve"
-- If doctor says "take X" or "continue X" or "I'm giving you X" - that's a medication!
-- Never skip ANY medication mentioned - this is critical for patient safety!
-
-Return a JSON object with:
-- medications: array of {{name (required!), type ("tablet"|"capsule"|"syrup"|"injection"|"topical"|"drops"|"inhaler"|"other"), dosage, frequency, times_per_day (integer), timing ("morning"|"afternoon"|"evening"|"night"|"morning-evening"|"morning-afternoon-evening"|"all"), relation_to_food ("before"|"after"|"with"|"empty_stomach"|"any"), duration_days (integer), special_instructions}}
-- injections: array of {{name, dosage, frequency, route ("IM"|"IV"|"SC"), duration}} or null
-- investigations: array of test names or null  
-- follow_up: {{duration, date, notes}} or null
-
-EXAMPLE - If doctor says "Take Paracetamol 500mg twice daily for 3 days":
-{{"medications": [{{"name": "Paracetamol", "type": "tablet", "dosage": "500mg", "frequency": "twice daily", "times_per_day": 2, "duration_days": 3}}]}}
-
-Conversation:
-{transcript}"""
-
 DIET_PLAN_PROMPT = """Extract ONLY dietary advice and food restrictions explicitly mentioned in this consultation. Do NOT invent generic diet plans if none were discussed.
 
 Return a JSON object with:
@@ -345,7 +324,8 @@ class ExtractionService:
         ]
         non_zero = [s for s in scores if s > 0]
         confidence_scores.overall = round(sum(non_zero) / len(non_zero), 2) if non_zero else 0.0
-        requires_review = confidence_scores.overall < 0.7 or len(review_reasons) > 2
+        review_reasons.append("Clinician review required against the consultation transcript.")
+        requires_review = True
 
         return ExtractionResponse(
             patient_details=patient_details,
@@ -384,11 +364,8 @@ class ExtractionService:
     async def _extract_prescription(
         self, transcript: str
     ) -> tuple[Optional[PrescriptionExtracted], float]:
-        prompt = PRESCRIPTION_PROMPT.format(transcript=transcript)
-        raw, conf = await self.llm.extract_json(
-            prompt, PrescriptionExtracted, system_prompt=STRICT_CLINICAL_SYSTEM_PROMPT
-        )
-        return _coerce_extracted_model(raw, PrescriptionExtracted), conf
+        rx = parse_transcript_strict(transcript)["prescription"]
+        return PrescriptionExtracted.model_validate(rx), 0.86
 
     async def _extract_diet_plan(
         self, transcript: str
@@ -492,6 +469,8 @@ class ExtractionService:
                 else None
             )
             prescription.investigations = extraction.prescription.investigations
+            prescription.follow_up_date = None
+            prescription.follow_up_notes = None
             if extraction.prescription.follow_up:
                 prescription.follow_up_date = extraction.prescription.follow_up.date
                 prescription.follow_up_notes = (
@@ -549,86 +528,3 @@ class ExtractionService:
             await self.db.rollback()
             raise
         return True
-
-
-# ============================================================================
-# Groq + Sarvam Integration for Enhanced Extraction
-# ============================================================================
-
-async def extract_with_groq(transcript: str, language: str = "en") -> dict:
-    '''Extract clinical data using Groq LLM (Primary extraction engine)'''
-    
-    groq_key = settings.GROQ_API_KEY
-    if not groq_key:
-        logger.warning("Groq API key not configured, falling back to Sarvam")
-        return await extract_with_sarvam(transcript, language)
-    
-    try:
-        import httpx
-        
-        headers = {
-            "Authorization": f"Bearer {groq_key}",
-            "Content-Type": "application/json"
-        }
-        
-        payload = {
-            "model": "openai/gpt-oss-120b",
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "You are a medical AI. Extract: medications (name, dosage, frequency, duration), diagnosis, symptoms, vitals."
-                },
-                {
-                    "role": "user",
-                    "content": f"Extract all clinical info:\n\n{transcript}\n\nReturn as JSON"
-                }
-            ],
-            "temperature": 0.3,
-            "max_tokens": 2000
-        }
-        
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers=headers,
-                json=payload,
-                timeout=30
-            )
-            
-            if response.status_code != 200:
-                return await extract_with_sarvam(transcript, language)
-            
-            data = response.json()
-            return {
-                "status": "success",
-                "engine": "groq",
-                "content": data["choices"][0]["message"]["content"]
-            }
-            
-    except Exception as e:
-        return await extract_with_sarvam(transcript, language)
-
-
-async def extract_with_sarvam(transcript: str, language: str = "en") -> dict:
-    '''Extract clinical data using Sarvam (Fallback)'''
-    
-    sarvam_key = settings.SARVAM_API_KEY
-    if not sarvam_key:
-        return {"status": "error", "engine": "none"}
-    
-    try:
-        from sarvamai import SarvamAI
-        sarvam = SarvamAI(api_subscription_key=sarvam_key)
-        
-        response = sarvam.chat.completions(
-            model="sarvam-105b",
-            messages=[
-                {"role": "system", "content": "Extract clinical data as JSON"},
-                {"role": "user", "content": f"Extract from: {transcript}"}
-            ]
-        )
-        
-        content = response.choices[0].message.content if response.choices else {}
-        return {"status": "success", "engine": "sarvam", "content": content}
-    except Exception as e:
-        return {"status": "error", "engine": "sarvam", "content": str(e)}

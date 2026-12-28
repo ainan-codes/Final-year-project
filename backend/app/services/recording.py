@@ -25,7 +25,6 @@ from app.services.speech_to_text import (
 )
 from app.services.storage import get_storage_service
 from app.services.translation import get_translation_service
-from app.services.sarvam_stt import SarvamSTTService
 
 logger = get_logger(__name__)
 

@@ -59,7 +59,7 @@ async def list_patients(
     limit: int = Query(20, ge=1, le=100, description="Max records to return"),
     status: Optional[str] = Query(
         None,
-        pattern="^(active|inactive|archived)$",
+        pattern="^(all|active|inactive|archived)$",
         description="Filter by status",
     ),
 ):
@@ -85,6 +85,7 @@ async def list_patients(
 async def search_patients(
     db: DBSession,
     current_user: CurrentUser,
+    status: Optional[str] = Query(None, pattern="^(all|active|inactive|archived)$"),
     q: str = Query(..., min_length=1, description="Search query"),
     skip: int = Query(0, ge=0, description="Number of records to skip"),
     limit: int = Query(20, ge=1, le=100, description="Max records to return"),
@@ -97,7 +98,7 @@ async def search_patients(
     - **limit**: Maximum number of records to return (default: 20, max: 100)
     """
     service = PatientService(db)
-    patients, total = await service.search(query=q, skip=skip, limit=limit)
+    patients, total = await service.search(query=q, skip=skip, limit=limit, status=status)
 
     return PatientListResponse(
         results=patients,
@@ -243,7 +244,7 @@ async def get_patient_history(
             patient_uuid = patient.id
 
         visits, total = await service.get_patient_history(
-            patient_uuid, skip=skip, limit=limit
+            patient_uuid, current_user.id, skip=skip, limit=limit
         )
 
         return {

@@ -122,7 +122,7 @@ test.describe("Multilingual Audio, Dummy Files & Mid-Stream Switching", () => {
     // Verify dual mic device selector and Whisper model quality selector render cleanly
     const micCombo = page.getByRole("combobox", { name: /Audio input device/i });
     await expect(micCombo).toBeVisible();
-    await expect(page.getByRole("combobox", { name: /Whisper model quality/i })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: /Transcription model/i })).toBeVisible();
 
     // Start live WebSocket recording session
     const recordBtn = page.getByRole("button", { name: /record|start/i }).first();

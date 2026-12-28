@@ -157,6 +157,7 @@ export interface Vitals {
 
 // Recording types
 export interface EngineStatus {
+  sarvam_configured?: boolean;
   stt_engine: string;
   stt_model: string;
   stt_stream_model?: string;

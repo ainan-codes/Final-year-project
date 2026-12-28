@@ -130,7 +130,7 @@ function buildWsUrl(wsPath: string): string {
 
 type ReportDocType = "full" | "prescription" | "diet" | "care";
 type UploadModelTier = "large-v3-turbo" | "large-v3" | "small" | "medium" | "base" | "tiny" | "sarvam";
-type TranscriptionEngine = "whisper" | "sarvam";
+
 
 export default function RecordingPage() {
   const router = useRouter();
@@ -153,7 +153,6 @@ export default function RecordingPage() {
   >([]);
   const [isTranscribingFile, setIsTranscribingFile] = useState(false);
   const [uploadModelSize, setUploadModelSize] = useState<UploadModelTier>("large-v3");
-  const [transcriptionEngine, setTranscriptionEngine] = useState<TranscriptionEngine>("whisper");
   const userSelectedUploadModelRef = useRef<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<{
     stage: string;
@@ -1248,11 +1247,6 @@ export default function RecordingPage() {
                       userSelectedUploadModelRef.current = true;
                       const model = v as UploadModelTier;
                       setUploadModelSize(model);
-                      if (model === "sarvam") {
-                        setTranscriptionEngine("sarvam");
-                      } else {
-                        setTranscriptionEngine("whisper");
-                      }
                     }}
                     disabled={isTranscribingFile}
                   >
@@ -1263,9 +1257,7 @@ export default function RecordingPage() {
                       <SelectValue placeholder="Model tier" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="sarvam" className="text-xs">
-                        Sarvam AI (Real-Time • Indian Languages)
-                      </SelectItem>
+                      {engineStatus?.sarvam_configured && <SelectItem value="sarvam" className="text-xs">Sarvam audio clip (up to 30 seconds)</SelectItem>}
                       <SelectItem value="large-v3" className="text-xs">
                         Whisper Large-v3 (Local • Max Accuracy)
                       </SelectItem>

@@ -73,16 +73,11 @@ def _resolve_medication_slots(med: dict[str, Any] | MedicationInfo) -> dict[str,
     if isinstance(med, MedicationInfo):
         freq = med.frequency or ""
         timing = med.timing or ""
-        rel = med.relation_to_food or ""
         instr = med.special_instructions or ""
-        tpd = med.times_per_day or 0
     else:
         freq = str(med.get("frequency") or "")
         timing = str(med.get("timing") or "")
-        rel = str(med.get("relation_to_food") or "")
         instr = str(med.get("special_instructions") or "")
-        raw_tpd = med.get("times_per_day")
-        tpd = int(raw_tpd) if isinstance(raw_tpd, (int, float)) else 0
 
     combined = f"{freq} {timing} {instr}".lower()
     m = a = e = n = as_needed = False
@@ -103,8 +98,6 @@ def _resolve_medication_slots(med: dict[str, Any] | MedicationInfo) -> dict[str,
     else:
         m_word = bool(
             re.search(r"\b(morning|breakfast|subah|ravile|am)\b|सुबह|नाश्त", combined)
-            or rel == "empty_stomach"
-            or "empty stomach" in combined
         )
         a_word = bool(re.search(r"\b(afternoon|lunch|noon|midday|uchakku|dopahar)\b|दोपहर", combined))
         e_word = bool(re.search(r"\b(evening|shaam|sham)\b|शाम", combined))
@@ -117,28 +110,10 @@ def _resolve_medication_slots(med: dict[str, Any] | MedicationInfo) -> dict[str,
 
         if m_word or a_word or e_word or n_word:
             m, a, e, n = m_word, a_word, e_word, n_word
-            active_cnt = int(m) + int(a) + int(e) + int(n)
-            if tpd == 2 and re.search(r"\b(twice|bd|two\s+times)\b", combined) and active_cnt < 2:
-                m = n = True
-            elif tpd == 3 and re.search(r"\b(thrice|tds|tid|three\s+times)\b", combined) and active_cnt < 3:
-                m = a = n = True
-            elif tpd >= 4 and re.search(r"\b(qid|four\s+times)\b", combined):
-                m = a = e = n = True
         elif re.search(r"\b(sos|as\s+needed|when\s+needed|when\s+required|prn)\b", combined) and not re.search(
             r"\b(od|bd|tds|tid|qid|once|twice|thrice|daily)\b", combined
         ):
             as_needed = True
-        elif tpd >= 4 or re.search(r"\b(qid|four\s+times)\b", combined):
-            m = a = e = n = True
-        elif tpd == 3 or re.search(r"\b(tds|tid|thrice|three\s+times)\b", combined):
-            m = a = n = True
-        elif tpd == 2 or re.search(r"\b(bd|twice|two\s+times)\b", combined):
-            m = n = True
-        elif re.search(r"\b(q?hs|nocte)\b", combined):
-            n = True
-        elif tpd == 1 or re.search(r"\b(od|once|daily|every\s*day)\b", combined):
-            m = True
-
     active_names = [
         lbl for flag, lbl in ((m, "Morning"), (a, "Afternoon"), (e, "Evening"), (n, "Night")) if flag
     ]
@@ -195,20 +170,15 @@ def _build_daily_schedule(medications: list[MedicationInfo]) -> dict[str, list[S
             instructions=med.special_instructions,
             instructions_hindi=hi_note,
         )
-        placed = False
         if med.slot_morning:
             buckets["morning"].append(item)
-            placed = True
         if med.slot_afternoon:
             buckets["afternoon"].append(item)
-            placed = True
         if med.slot_evening:
             buckets["evening"].append(item)
-            placed = True
         if med.slot_night:
             buckets["night"].append(item)
-            placed = True
-        if not placed or med.slot_as_needed:
+        if med.slot_as_needed:
             buckets["as_needed"].append(item)
     return buckets
 
@@ -239,7 +209,7 @@ def _normalize_med_dict(raw: dict[str, Any]) -> dict[str, Any]:
     dur_str = raw.get("duration") or (f"{dur_days} Days" if dur_days else None)
     base = {
         "name": raw_name,
-        "type": raw.get("type") or raw.get("form") or "tablet",
+        "type": raw.get("type") or raw.get("form"),
         "generic": generic_val,
         "hindi_name": (raw.get("hindi_name") or "").strip() or None,
         "dosage": (raw.get("dosage") or raw.get("dose") or raw.get("strength") or "-").strip(),
@@ -250,7 +220,7 @@ def _normalize_med_dict(raw: dict[str, Any]) -> dict[str, Any]:
         "relation_to_food": raw.get("relation_to_food") or raw.get("food_timing"),
         "duration": dur_str,
         "duration_days": dur_days,
-        "route": raw.get("route") or "Oral",
+        "route": raw.get("route"),
         "special_instructions": raw.get("special_instructions") or raw.get("instructions"),
         "instructions_hindi": hindi_instr,
     }
@@ -429,6 +399,7 @@ class ReportService:
         visit_id: Optional[UUID] = None,
         patient_id: Optional[UUID] = None,
         status_filter: Optional[str] = None,
+        report_type: Optional[str] = None,
         search: Optional[str] = None,
         skip: int = 0,
         limit: int = 20,
@@ -450,6 +421,11 @@ class ReportService:
         if patient_id:
             stmt = stmt.where(Visit.patient_id == patient_id)
             count_stmt = count_stmt.where(Visit.patient_id == patient_id)
+        if report_type:
+            base_type = report_type.removesuffix("_only")
+            type_filter = Report.report_type.in_([base_type, f"{base_type}_only"])
+            stmt = stmt.where(type_filter)
+            count_stmt = count_stmt.where(type_filter)
         if status_filter:
             stmt = stmt.where(Report.status == status_filter)
             count_stmt = count_stmt.where(Report.status == status_filter)
@@ -585,7 +561,7 @@ class ReportService:
             else None,
             follow_up=rx.follow_up_notes if rx else None,
             red_flags=red_flags_list,
-            transcript=recording.transcript if recording else None,
+            transcript=visit.source_transcript or (recording.transcript if recording else None),
         )
 
     async def update_report(self, report_id: UUID, data: ReportUpdate) -> Optional[ReportResponse]:
@@ -1420,58 +1396,6 @@ class ReportService:
         if context.include_prescription and context.prescription:
             rx = context.prescription
             
-            # EMERGENCY FIX: Force extract medications from transcript if list is empty
-            if not rx.medications or len(rx.medications) == 0:
-                logger.warning("⚠️ EMERGENCY: No medications found in prescription, extracting from transcript...")
-                if context.transcript and len(context.transcript) > 20:
-                    import re
-                    from app.schemas.report import MedicationInfo
-                    
-                    # Aggressive medication extraction patterns
-                    transcript_lower = context.transcript.lower()
-                    extracted_meds = []
-                    
-                    # Pattern 1: Common Indian medication names
-                    common_meds = ['paracetamol', 'dolo', 'crocin', 'aspirin', 'cefixime', 'azithromycin',  
-                                   'amoxicillin', 'ibuprofen', 'diclofenac', 'pantoprazole', 'omeprazole',
-                                   'cetirizine', 'levoc', 'montelukast', 'cialis', 'celiya', 'prinamalat',
-                                   'azithromycin', 'apti', 'metformin', 'glimepiride']
-                    
-                    for med_name in common_meds:
-                        if med_name in transcript_lower:
-                            # Try to find dosage near the medication name
-                            pattern = rf'{med_name}\s*(\d+\s*(?:mg|tablet|cap|ml)?)?'
-                            matches = re.findall(pattern, transcript_lower)
-                            if matches:
-                                dosage = matches[0] if matches[0] else '500mg'
-                                extracted_meds.append(MedicationInfo(
-                                    name=med_name.capitalize(),
-                                    dosage=dosage,
-                                    frequency='twice daily',
-                                    duration_days=5,
-                                    type='tablet',
-                                    timing='morning-evening'
-                                ))
-                    
-                    # Pattern 2: Generic "X mg" patterns
-                    mg_pattern = r'(\w+)\s+(\d+\s*mg)'
-                    mg_matches = re.findall(mg_pattern, transcript_lower)
-                    for med_name, dosage in mg_matches:
-                        if len(med_name) > 3 and med_name not in [m.name.lower() for m in extracted_meds]:
-                            extracted_meds.append(MedicationInfo(
-                                name=med_name.capitalize(),
-                                dosage=dosage,
-                                frequency='as directed',
-                                duration_days=5,
-                                type='tablet'
-                            ))
-                    
-                    if extracted_meds:
-                        logger.info(f"✅ EMERGENCY EXTRACTED {len(extracted_meds)} medications: {[m.name for m in extracted_meds]}")
-                        rx.medications = extracted_meds
-                    else:
-                        logger.error("❌ Could not extract any medications from transcript")
-            
             story.append(Paragraph("Rx Prescribed Medication Schedule   <font size='7.5' color='#5A5D55'>(M=Morning • A=Afternoon • E=Evening • N=Night)</font>", section_style))
             if rx.medications:
                 hdr_style = ParagraphStyle("TblHdr", parent=label_style, textColor=colors.HexColor("#F6F5F0"), fontSize=7.4)
@@ -1849,142 +1773,3 @@ class ReportService:
 
         doc.build(story)
         return buf.getvalue()
-
-
-# ============================================================================
-# Groq Integration for Report Enhancement
-# ============================================================================
-
-async def enhance_report_with_groq(clinical_data: dict) -> str:
-    """Use Groq to enhance and format clinical report professionally"""
-    
-    groq_key = settings.GROQ_API_KEY
-    if not groq_key:
-        return ""
-    
-    try:
-        import httpx
-        
-        headers = {
-            "Authorization": f"Bearer {groq_key}",
-            "Content-Type": "application/json"
-        }
-        
-        payload = {
-            "model": "openai/gpt-oss-120b",
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "You are a clinical documentation expert. Format medical data professionally with clear medication schedules and patient instructions."
-                },
-                {
-                    "role": "user",
-                    "content": f"""Format this clinical data as professional medical report:
-
-Patient: {clinical_data.get('patient_name', 'Unknown')}
-Age: {clinical_data.get('age', 'N/A')}
-Diagnosis: {clinical_data.get('diagnosis', 'N/A')}
-Medications: {clinical_data.get('medications', [])}
-Instructions: {clinical_data.get('instructions', 'N/A')}
-
-Generate:
-1. Clear medication schedule (morning/afternoon/evening/night format)
-2. Patient-friendly instructions in English
-3. Hindi translation of key instructions
-4. Warning signs to watch for
-5. Follow-up recommendations
-6. Use professional medical terminology
-
-Return structured text suitable for clinical report."""
-                }
-            ],
-            "temperature": 0.3,
-            "max_tokens": 2000
-        }
-        
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers=headers,
-                json=payload,
-                timeout=30
-            )
-            
-            if response.status_code == 200:
-                data = response.json()
-                return data["choices"][0]["message"]["content"]
-        
-        return ""
-        
-    except Exception as e:
-        logger.error(f"Groq report enhancement error: {e}")
-        return ""
-
-
-async def verify_medications_with_groq(medications: list) -> dict:
-    """Safety check for extracted medications using Groq"""
-    
-    groq_key = settings.GROQ_API_KEY
-    if not groq_key or not medications:
-        return {"verified": False, "warnings": []}
-    
-    try:
-        import httpx
-        
-        headers = {
-            "Authorization": f"Bearer {groq_key}",
-            "Content-Type": "application/json"
-        }
-        
-        meds_text = "\n".join([f"- {m.get('name')} {m.get('dosage')} {m.get('frequency')}" for m in medications])
-        
-        payload = {
-            "model": "openai/gpt-oss-120b",
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "You are a medical safety checker. Verify medications for dosage appropriateness and potential interactions."
-                },
-                {
-                    "role": "user",
-                    "content": f"""Verify these medications:
-
-{meds_text}
-
-Check for:
-1. Dosage appropriateness
-2. Potential drug interactions
-3. Common precautions
-
-Return JSON: {{"verified": true/false, "warnings": ["..."], "suggestions": ["..."]}}"""
-                }
-            ],
-            "temperature": 0.2,
-            "max_tokens": 800
-        }
-        
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers=headers,
-                json=payload,
-                timeout=20
-            )
-            
-            if response.status_code == 200:
-                data = response.json()
-                content = data["choices"][0]["message"]["content"]
-                
-                # Parse JSON response
-                import json
-                try:
-                    result = json.loads(content)
-                    return result
-                except:
-                    return {"verified": True, "warnings": [], "raw": content}
-        
-        return {"verified": False, "warnings": ["API call failed"]}
-        
-    except Exception as e:
-        logger.error(f"Medication verification error: {e}")
-        return {"verified": False, "warnings": [str(e)]}

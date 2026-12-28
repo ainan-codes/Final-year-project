@@ -1,0 +1,78 @@
+﻿# MediNote Clinic Validation Report
+
+Measured verification results after applying the clinician-reviewed workflow changes defined in [`docs/PROJECT_SYSTEM_PROMPT.md`](../PROJECT_SYSTEM_PROMPT.md).
+
+## Test Environment
+
+- **OS:** Windows (`win32`)
+- **Backend:** Python `3.12.4`, `pytest 9.2.0`, `faster-whisper 1.2.1`, SQLite local setup (`backend/.venv`)
+- **Frontend:** Node.js `v22.22.1`, npm `10.9.4`, Next.js `14.1.0`, TypeScript `5.3.3`, Vitest `1.2.2`, ESLint `8.56.0`
+- **Dataset:** Synthetic text encounters and local synthetic audio fixtures in `backend/tests/fixtures/audio/` (no real patient data or credentials).
+
+## Summary Counts
+
+| Suite | Command | Total | Passed | Failed | Duration |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Backend unit + integration + security | `pytest -q` | 404 | 401 | 3 | 424.22s |
+| Focused patient and report workflow | `pytest -q tests/unit/test_grounded_prescriptions.py tests/integration/test_patients_api.py tests/integration/test_visits_analytics_report_edit.py tests/integration/test_extraction_api.py tests/integration/test_reports_api.py` | 85 | 85 | 0 | 72.57s |
+| Grounded prescription regressions | `pytest tests/unit/test_grounded_prescriptions.py` | 18 | 18 | 0 | (included above) |
+| Frontend TypeScript | `npx tsc --noEmit` | — | pass | 0 errors | 32s |
+| Frontend lint | `npm run lint` | — | pass | 0 warnings/errors | — |
+| Frontend unit tests | `npm run test` (`vitest run`) | 51 | 51 | 0 | 55.72s |
+| Playwright Chromium | `playwright test --project=chromium` | 46 | 45 | 1 | ~2.8m |
+
+## Results by Layer
+
+### 1. Extraction & Grounded Prescriptions (Passed)
+
+- `tests/unit/test_grounded_prescriptions.py`: **18 / 18 passed** (accuracy denominator: 16 parameterized transcript cases + 1 provider-tampering guard + 1 empty-prescription PDF check).
+- `tests/unit/test_extraction.py`: **all passed** (21 tests).
+- `tests/integration/test_extraction_api.py`: **all passed** (15 tests).
+- Verified behaviors:
+  - Distinguishes patient history, questions, allergies, refusals, stopped medicines, and uncertainty from current clinician orders.
+  - Rejects provider-fabricated drugs, altered dosages, and unmentioned durations/routes.
+  - Preserves empty clinician-reviewed prescriptions in ReportLab PDF output.
+  - Unbiased initial Whisper prompt no longer injects drug names or alters spoken BP values (e.g., `120 bar 18` stays `120/18`, not `120/80`).
+
+### 2. Persistence, Security & Reports (Passed)
+
+- `tests/integration/test_patients_api.py`: **all passed in the earlier full run** (34 tests, including `test_directory_combines_full_name_status_and_pagination`).
+- `tests/integration/test_reports_api.py`: **all passed** (17 tests).
+- `tests/integration/test_visits_analytics_report_edit.py`: **all passed**.
+- `tests/integration/test_pipeline_security_and_persistence.py`: **all passed** (3 tests).
+- `tests/security/test_security.py`: **all passed** (18 tests).
+- `tests/unit/test_report.py`: **all passed** (19 tests).
+- `tests/integration/test_recording_api.py`: **all passed** (21 tests).
+- `source_transcript` column is added via migration `backend/alembic/versions/20261229_000003_visit_source_transcript.py` and mirrored by SQLite startup guard in `app/db/session.py`.
+- Note: `alembic current` prints no stamped revision on the local SQLite database initialized via `Base.metadata.create_all`; Docker dev compose (`docker-compose.dev.yml`) now runs `alembic upgrade head` before `uvicorn`.
+
+### 3. Speech Recognition / Local Whisper (3 Failures — Unbiased Small/Base Models)
+
+All **3 / 404** backend failures are in real-audio local Whisper tests using `tiny` or `base` models after removing the drug-name-biased initial prompt:
+
+1. `tests/integration/test_audio_multilingual_switch_matrix.py::test_english_hindi_hinglish_extraction_accuracy_from_real_audio`
+   - **Observed:** `h_meds == []` (expected `"Dolo"` from `hinglish_mix_rx.wav` using `WHISPER_MODEL=tiny`).
+   - **Cause:** Local `tiny` Whisper without drug-name prompt biasing mis-transcribed the drug name; grounded extraction intentionally declined to fabricate `"Dolo"`.
+2. `tests/integration/test_audio_multilingual_switch_matrix.py::test_websocket_midstream_language_rate_format_pause_and_silence_switching`
+   - **Observed:** Transcript contained `"Take tablet, 00615 milligrams 3 times a day after food for 3 days."` (assertion expected `"dolo"` or `"doctor"`).
+   - **Cause:** Same unbiased `tiny` STT limitation on `hinglish_mix_rx.wav`.
+3. `tests/integration/test_mixed_language_and_noise_filter.py::test_auto_detect_end_to_end_real_audio_multilingual_fixtures`
+   - **Observed:** `res_sw.detected_languages == ['en']` on `switch_en_pause_hi.wav` with `model_size="base"` (assertion expected both `'en'` and `'hi'`).
+   - **Cause:** Auto-detection sensitivity with the unbiased prompt on the `base` model.
+
+### 4. UI / Frontend
+
+- Type-check (`npx tsc --noEmit`): **0 errors**.
+- Lint (`next lint`): **0 warnings, 0 errors**.
+- Unit tests (`vitest run`): **6 / 6 files, 51 / 51 tests passed**.
+- Playwright Chromium E2E: 45 / 46 passed in the full run. The remaining multilingual audio upload workflow failed because the second transcription did not finish within the 75-second assertion window. A focused rerun reproduced the failure.
+
+## Limitations & Follow-Up
+
+- Local Whisper `tiny`/`base` without prompt biasing struggles on Hinglish brand names (`Dolo 650`) and short mid-stream EN/HI language switches. Larger Whisper models (`small`/`medium`/`large-v3`) or configured cloud providers (Sarvam clip endpoint up to 30s / Groq) should be evaluated separately with synthetic audio before clinical use.
+- Live external provider calls (Sarvam, Groq, Gemini, Ollama) were **not** exercised with real API keys in this automated validation pass.
+- Real-world clinician review remains mandatory before any generated prescription or report is used clinically.
+- The full 404-test backend run predates the final persistence migration and Sarvam endpoint changes. The focused follow-up suite covers patient, extraction, visit, and report persistence. The Sarvam endpoint remains unverified with a live key.
+
+
+

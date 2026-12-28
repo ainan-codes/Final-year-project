@@ -62,6 +62,7 @@ class Visit(Base, UUIDMixin, TimestampMixin):
     # ]
 
     diagnosis: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    source_transcript: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Vitals (JSONB)

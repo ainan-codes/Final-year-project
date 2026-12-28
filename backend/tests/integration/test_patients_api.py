@@ -660,3 +660,21 @@ class TestPatientHistory:
         )
 
         assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_directory_combines_full_name_status_and_pagination(authenticated_client):
+    for index in range(3):
+        created = await authenticated_client.post("/api/v1/patients", json={
+            "first_name": "Asha", "last_name": f"Nair{index}",
+            "phone_primary": f"+91900000000{index}",
+        })
+        assert created.status_code == 201
+        if index < 2:
+            assert (await authenticated_client.delete(f"/api/v1/patients/{created.json()['id']}")).status_code == 204
+    params = {"q": "asha nair", "status": "archived", "limit": 1}
+    first = (await authenticated_client.get("/api/v1/patients/search", params=params)).json()
+    second = (await authenticated_client.get("/api/v1/patients/search", params={**params, "skip": 1})).json()
+    assert first["total"] == second["total"] == 2
+    assert first["results"][0]["id"] != second["results"][0]["id"]
+    assert first["results"][0]["status"] == second["results"][0]["status"] == "archived"

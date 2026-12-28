@@ -675,10 +675,8 @@ MEDICAL_HOTWORDS = (
 )
 
 def _repair_spoken_bp_match(m: re.Match[str]) -> str:
-    """Repair spoken 'BP 120 bar 18/80' Whisper slips into 'BP 120/80' cleanly."""
-    dia = int(m.group(4))
-    repaired = {15: 50, 16: 60, 17: 70, 18: 80, 19: 90}.get(dia, dia)
-    return f"{m.group(1)} {m.group(2)}{m.group(3)}/{repaired}"
+    """Format the spoken pair without changing either value."""
+    return f"{m.group(1)} {m.group(2)}{m.group(3)}/{m.group(4)}"
 
 
 _PHONETIC_TERM_RULES: tuple[tuple[re.Pattern[str], Any], ...] = (
@@ -747,14 +745,9 @@ def _build_initial_prompt(
     """Provide domain vocabulary ONLY for English/Hinglish/Hindi modes to keep multi-script auto-detect unbiased."""
     raw_norm = (raw_lang or "").strip().lower()
     if resolved_lang == "en" or raw_norm == "hinglish":
-        return (
-            "OPD consultation transcript: fever, sore throat, cough, headache, viral fever, "
-            "BP 120/80 mmHg, temperature 101.2°F, pulse 84 bpm, SpO2 98%, Tablet Paracetamol, "
-            "Dolo 650, Azithromycin 500mg, Amoxicillin, Pantoprazole 40mg, Cetirizine 10mg, "
-            "Metformin, twice daily, three times a day, after food."
-        )
+        return "Doctor and patient consultation. Transcribe the words that were spoken."
     if resolved_lang == "hi":
-        return "बुखार, खांसी, दर्द, बीपी 120/80, तापमान 101 डिग्री, पैरासिटामोल 500 एमजी, डोलो 650, दिन में दो बार, खाने के बाद।"
+        return "डॉक्टर और मरीज़ की बातचीत।"
     # Keep mixed/auto (e.g. Hindi + English + Malayalam) and regional modes unbiased during language ID
     return None
 

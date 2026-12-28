@@ -2,7 +2,7 @@
 
 **AI-Powered Clinical Ambient Scribing & Digital Consultation Platform**
 
-MediNote-AI captures doctor-patient consultations in real time, runs offline/local multilingual speech-to-text, filters out non-clinical small talk/noise, extracts doctor-dictated findings and prescriptions (with inline regimen editing and **zero AI-invented medications**), and generates printable PDF reports with QR verification.
+MediNote-AI captures doctor-patient consultations in real time, runs offline/local multilingual speech-to-text, filters out non-clinical small talk/noise, extracts doctor-dictated findings and prescriptions (with inline regimen editing and **clinician review of medication orders**), and generates printable PDF reports with QR verification.
 
 **Runs 100% locally without Docker, PostgreSQL, Redis, MinIO, or system FFmpeg.**
 
@@ -16,7 +16,7 @@ MediNote-AI captures doctor-patient consultations in real time, runs offline/loc
   - Decodes **WAV, MP3, OGG, WebM, and M4A** in-process via bundled `PyAV` (no external `ffmpeg` binary required).
 - **Clinical vs. Noise Semantic Filter & Strict Doctor-Only Extraction**:
   - Automatically separates clinic chatter/small talk (traffic, tea, phone calls, greetings) into a reviewable *Filtered Off-Topic Lines* drawer while preserving vital signs, symptoms, complaints, and doctor-ordered medicines.
-  - Extracts strictly what the clinician dictated (never invents unmentioned drugs), with full inline Rx editing (**medicine name, dosage, form, `times/day`, before/after food, duration, instructions**).
+  - Uses transcript-backed medication extraction and flags drafts for clinician review, with full inline Rx editing (**medicine name, dosage, form, `times/day`, before/after food, duration, instructions**).
 - **Patient Management & EMR**: Registration, phone duplicate check, allergy/condition badges, and consultation history.
 - **PDF Prescription & Report Generation**: Pure-Python ReportLab PDF generator (no GTK3/Pango setup required) with embedded QR verification code and local file storage fallback.
 
@@ -103,6 +103,12 @@ On a fresh database (`AUTO_SEED_DEMO_DATA=true`, default), the backend automatic
 
 ---
 
+## Clinical workflow and evaluation
+
+The clinic dashboard lists open consultations. Open a patient chart to review consultation history or patient-specific reports. Register or select a patient, record or enter the conversation, review the transcript and extracted orders, then open the prescription editor. Confirm the name and regimen before signing. The report uses the saved prescription, including an empty one.
+
+The [project system prompt](docs/PROJECT_SYSTEM_PROMPT.md) defines the implementation and review workflow. The [test report](docs/testing/clinic-validation.md) records the measured results and limitations.
+
 ## Running Tests
 
 **Backend tests & lint** (inside `backend/` with `.venv` active):
@@ -134,7 +140,7 @@ For live demos on a GPU or multi-core presentation laptop, MediNote-AI cascades 
    - **Local LLM first (Ollama)**: Install [Ollama](https://ollama.com) and run `ollama pull llama3.2:3b` (or `qwen2.5:7b` / `llama3.1:8b` on stronger laptops).
    - **Groq Cloud failover**: Add one or more keys in `GROQ_API_KEY` / `GROQ_API_KEYS`.
    - **Gemini failover**: Add 2–3 comma-separated Google Gemini keys in `GEMINI_API_KEYS` (rotates automatically on `429`/quota errors across `gemini-2.5-flash` / `gemini-2.0-flash`).
-   - **Offline safety net**: `DeterministicClinicalParser` guarantees zero hallucinations and 100% continuity if all external APIs are offline.
+   - **Offline safety net**: `DeterministicClinicalParser` can extract structured drafts locally when providers are unavailable. Recognition and extraction can miss or misinterpret speech. Compare each draft with the conversation before signing.
 
 ---
 

@@ -10,7 +10,6 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DBSession
 from app.models.patient import Patient
-from app.models.prescription import Prescription
 from app.models.recording import Recording
 from app.models.report import Report
 from app.models.visit import Visit
@@ -25,9 +24,9 @@ async def get_analytics_summary(
     range_period: str = Query("30d", alias="range", pattern="^(7d|30d|90d|all)$"),
 ) -> dict[str, Any]:
     """Aggregate real consultation, transcription, prescription, and report telemetry."""
-    days = {"7d": 7, "30d": 30, "90d": 90}.get(range_period, 3650)
+    days = {"7d": 7, "30d": 30, "90d": 90}.get(range_period)
     now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(days=days)
+    cutoff = now - timedelta(days=days) if days else None
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
     total_patients = (
@@ -39,8 +38,8 @@ async def get_analytics_summary(
 
     visits_res = await db.execute(
         select(Visit)
-        .options(selectinload(Visit.prescription), selectinload(Visit.recording), selectinload(Visit.reports))
-        .where(Visit.doctor_id == current_user.id, Visit.visit_date >= cutoff)
+        .options(selectinload(Visit.prescription))
+        .where(Visit.doctor_id == current_user.id, *([Visit.visit_date >= cutoff] if cutoff else []))
         .order_by(Visit.visit_date.asc())
     )
     visits = list(visits_res.scalars().all())
@@ -60,14 +59,14 @@ async def get_analytics_summary(
     reports_res = await db.execute(
         select(Report)
         .join(Visit, Report.visit_id == Visit.id)
-        .where(Visit.doctor_id == current_user.id, Report.created_at >= cutoff)
+        .where(Visit.doctor_id == current_user.id, *([Report.created_at >= cutoff] if cutoff else []))
     )
     reports = list(reports_res.scalars().all())
     total_reports = len(reports)
     signed_reports = sum(1 for r in reports if r.status == "signed")
 
     rec_res = await db.execute(
-        select(Recording).where(Recording.doctor_id == current_user.id, Recording.created_at >= cutoff)
+        select(Recording).where(Recording.doctor_id == current_user.id, *([Recording.created_at >= cutoff] if cutoff else []))
     )
     recordings = list(rec_res.scalars().all())
     durations = [r.duration_seconds for r in recordings if r.duration_seconds and r.duration_seconds > 0]
@@ -107,14 +106,11 @@ async def get_analytics_summary(
         for diag, cnt in diag_counts.most_common(6)
     ]
 
-    rx_res = await db.execute(
-        select(Prescription)
-        .join(Visit, Prescription.visit_id == Visit.id)
-        .where(Visit.doctor_id == current_user.id)
-    )
     med_counts: Counter[str] = Counter()
-    for rx in rx_res.scalars().all():
-        for med in rx.medications or []:
+    for visit in visits:
+        if visit.prescription is None:
+            continue
+        for med in visit.prescription.medications or []:
             name = (med.get("name") or "").strip()
             if name:
                 med_counts[name] += 1

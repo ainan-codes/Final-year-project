@@ -6,6 +6,7 @@ import { analyticsApi } from "@/lib/api";
 import { queryKeys } from "@/lib/queryClient";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { LoadError } from "@/components/ui/list-navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   BarChart3,
@@ -45,7 +46,7 @@ export default function AnalyticsPage() {
   const [timeRange, setTimeRange] = useState<"7d" | "30d" | "90d" | "all">("30d");
   const [showDataTable, setShowDataTable] = useState(false);
 
-  const { data: summary, isLoading } = useQuery({
+  const { data: summary, isLoading, isError, refetch } = useQuery({
     queryKey: queryKeys.analytics.summary(timeRange),
     queryFn: () => analyticsApi.getSummary(timeRange),
     retry: false,
@@ -80,6 +81,8 @@ export default function AnalyticsPage() {
 
   const topMedications = summary?.top_medications || [];
   const maxMedCount = Math.max(1, ...topMedications.map((m) => m.count || 0));
+
+  if (isError) return <LoadError label="practice metrics" retry={refetch} />;
 
   return (
     <div className="space-y-6 pb-16" role="region" aria-label="Practice Metrics">
@@ -153,7 +156,7 @@ export default function AnalyticsPage() {
               <Stethoscope className="h-4 w-4 text-primary" aria-hidden="true" />
             </div>
             <p className="text-3xl font-bold font-mono tabular-nums text-foreground mt-2">
-              {summary?.total_visits ?? 0}
+              {summary?.period_visits ?? 0}
             </p>
             <p className="text-xs text-muted-foreground mt-1 tabular-nums">
               {summary?.today_visits ?? 0} today • {summary?.completed_visits ?? 0} completed

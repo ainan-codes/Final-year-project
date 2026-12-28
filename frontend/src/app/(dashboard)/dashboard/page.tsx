@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/authStore";
 import { usePatients } from "@/hooks/usePatients";
 import { useReports } from "@/hooks/useReports";
-import { analyticsApi } from "@/lib/api";
+import { LoadError } from "@/components/ui/list-navigation";
+import { visitsApi, analyticsApi } from "@/lib/api";
 import { queryKeys } from "@/lib/queryClient";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -58,21 +59,20 @@ function MetricCard({ title, value, icon: Icon, subtitle, href }: MetricCardProp
 
 export default function DashboardPage() {
   const { user } = useAuthStore();
-  const { data: patientsData, isLoading: patientsLoading } = usePatients({ limit: 6 });
-  const { data: reportsData, isLoading: reportsLoading } = useReports({ limit: 6 });
-  const { data: summary } = useQuery({
+  const { data: patientsData, isLoading: patientsLoading, isError: patientsError, refetch: reloadPatients } = usePatients({ limit: 6 });
+  const { data: reportsData, isLoading: reportsLoading, isError: reportsError, refetch: reloadReports } = useReports({ limit: 6 });
+  const openParams = { status: "in_progress" as const, limit: 6 };
+  const open = useQuery({ queryKey: queryKeys.visits.list(openParams), queryFn: () => visitsApi.list(openParams), staleTime: 0 });
+  const { data: summary, isError: summaryError, refetch: reloadSummary } = useQuery({
     queryKey: queryKeys.analytics.summary("7d"),
     queryFn: () => analyticsApi.getSummary("7d"),
     retry: false,
   });
 
-  const totalPatients = summary?.total_patients ?? patientsData?.total ?? 0;
-  const totalReports = summary?.total_reports ?? reportsData?.total ?? 0;
-  const totalVisits = summary?.total_visits ?? 0;
-  const openVisits = Math.max(
-    0,
-    (summary?.period_visits ?? summary?.total_visits ?? 0) - (summary?.completed_visits ?? 0)
-  );
+  const totalPatients = summary?.total_patients ?? patientsData?.total ?? "…";
+  const totalReports = reportsData?.total ?? "…";
+  const totalVisits = summary?.total_visits ?? "…";
+  const openVisits = open.data?.total ?? "…";
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -114,7 +114,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Real Operational Metrics */}
+      {summaryError && <LoadError label="clinic metrics" retry={reloadSummary} />}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
           title="Registered Patients"
@@ -142,9 +142,21 @@ export default function DashboardPage() {
           value={openVisits}
           subtitle="Open consultation charts"
           icon={ClipboardList}
-          href="/recording"
+          href="#open-visits"
         />
       </div>
+
+      <section id="open-visits" className="space-y-3">
+        <h2 className="text-base font-bold">Open consultations</h2>
+        {open.isError ? <LoadError label="open consultations" retry={open.refetch} /> : open.isLoading ? <Skeleton className="h-16" /> :
+          open.data?.results.length ? <Card className="divide-y">{open.data.results.map(visit => (
+            <div key={visit.id} className="flex items-center justify-between gap-3 p-4">
+              <div><span className="font-medium">{visit.chief_complaint || visit.visit_number}</span>
+                <p className="text-xs text-muted-foreground">{visit.visit_number} · {formatDate(visit.visit_date)}</p></div>
+              <Button asChild size="sm" variant="outline"><Link href={`/recording?patient=${visit.patient_id}&visit=${visit.id}`}>Resume visit</Link></Button>
+            </div>
+          ))}</Card> : <p className="text-sm text-muted-foreground">No visits in progress.</p>}
+      </section>
 
       {/* Main Split Grid: Patients & Recent Reports */}
       <div className="grid gap-6 lg:grid-cols-12">
@@ -163,7 +175,7 @@ export default function DashboardPage() {
             </Button>
           </div>
 
-          {patientsLoading ? (
+          {patientsError ? <LoadError label="recent patients" retry={reloadPatients} /> : patientsLoading ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {[...Array(4)].map((_, i) => (
                 <Skeleton key={i} className="h-28 rounded-xl" />
@@ -251,7 +263,7 @@ export default function DashboardPage() {
             </Button>
           </div>
 
-          {reportsLoading ? (
+          {reportsError ? <LoadError label="recent reports" retry={reloadReports} /> : reportsLoading ? (
             <div className="space-y-3">
               {[...Array(4)].map((_, i) => (
                 <Skeleton key={i} className="h-20 rounded-xl" />

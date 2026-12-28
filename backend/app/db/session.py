@@ -2,7 +2,7 @@
 
 from typing import Any, AsyncGenerator
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -70,6 +70,9 @@ async def init_db() -> None:
     if settings.is_sqlite:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            columns = await conn.run_sync(lambda db: inspect(db).get_columns("visits"))
+            if "source_transcript" not in {column["name"] for column in columns}:
+                await conn.execute(text("ALTER TABLE visits ADD COLUMN source_transcript TEXT"))
             await _migrate_sqlite_patient_phone_index(conn)
 
     if settings.AUTO_SEED_DEMO_DATA:

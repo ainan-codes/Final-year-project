@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { ListNavigation, LoadError } from "@/components/ui/list-navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useReports, useDownloadReport } from "@/hooks/useReports";
 import { useDebounce } from "@/hooks/useDebounce";
@@ -41,16 +43,23 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
 };
 
 export default function ReportsPage() {
+  const params = useSearchParams();
   const [search, setSearch] = useState("");
   const [reportType, setReportType] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [skip, setSkip] = useState(0);
+  const limit = 25;
   const debouncedSearch = useDebounce(search, 250);
 
-  const { data, isLoading } = useReports({
+  const { data, isLoading, isError, refetch } = useReports({
+    visit_id: params.get("visit_id") || undefined,
+    patient_id: params.get("patient_id") || undefined,
+    report_type: reportType === "all" ? undefined : reportType,
     search: debouncedSearch || undefined,
     status: statusFilter !== "all" ? statusFilter : undefined,
-    limit: 50,
+    skip,
+    limit,
   });
   const downloadMutation = useDownloadReport();
 
@@ -63,14 +72,7 @@ export default function ReportsPage() {
     }
   };
 
-  const filteredReports = (data?.results || []).filter((r: Report) => {
-    const matchesType =
-      reportType === "all" ||
-      r.report_type === reportType ||
-      r.report_type.startsWith(reportType);
-    const matchesStatus = statusFilter === "all" || r.status === statusFilter;
-    return matchesType && matchesStatus;
-  });
+  const filteredReports = data?.results || [];
 
   return (
     <div className="space-y-6 pb-12">
@@ -103,14 +105,14 @@ export default function ReportsPage() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <Input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSkip(0); setSearch(e.target.value); }}
               placeholder="Search report # or diagnosis..."
               className="pl-9 h-10 bg-card"
               aria-label="Search reports"
             />
           </div>
 
-          <Select value={reportType} onValueChange={setReportType}>
+          <Select value={reportType} onValueChange={(value) => { setSkip(0); setReportType(value); }}>
             <SelectTrigger className="w-48 h-10 bg-card text-xs font-medium">
               <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
               <SelectValue placeholder="Report Type" />
@@ -124,7 +126,7 @@ export default function ReportsPage() {
             </SelectContent>
           </Select>
 
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <Select value={statusFilter} onValueChange={(value) => { setSkip(0); setStatusFilter(value); }}>
             <SelectTrigger className="w-36 h-10 bg-card text-xs font-medium">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
@@ -140,13 +142,13 @@ export default function ReportsPage() {
 
         {!isLoading && (
           <span className="text-xs font-medium text-muted-foreground tabular-nums">
-            {filteredReports.length} documents
+            {data?.total ?? 0} documents
           </span>
         )}
       </div>
 
       {/* Grid */}
-      {isLoading ? (
+      {isError ? <LoadError label="reports" retry={refetch} /> : isLoading ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[...Array(6)].map((_, i) => (
             <Skeleton key={i} className="h-44 rounded-xl" />
@@ -252,6 +254,7 @@ export default function ReportsPage() {
           ))}
         </div>
       )}
+      {data && <ListNavigation skip={skip} limit={limit} total={data.total} onChange={setSkip} />}
     </div>
   );
 }

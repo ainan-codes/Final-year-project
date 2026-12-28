@@ -1,11 +1,12 @@
 """Patient service."""
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AlreadyExistsError, NotFoundError
@@ -13,58 +14,6 @@ from app.models.patient import Patient
 from app.models.visit import Visit
 from app.repositories.patient import PatientRepository
 from app.schemas.patient import PatientCreate, PatientUpdate
-
-DEV_PATIENTS: list[Patient] = [
-    Patient(
-        id=UUID("11111111-1111-1111-1111-111111111111"),
-        patient_id="PAT-2026-00001",
-        first_name="Jane",
-        last_name="Doe",
-        date_of_birth=date(1985, 4, 12),
-        gender="female",
-        blood_group="O+",
-        phone_primary="+1-555-0101",
-        email="jane.doe@example.com",
-        allergies=["Penicillin"],
-        chronic_conditions=["Hypertension"],
-        current_medications=["Lisinopril 10mg"],
-        status="active",
-        created_at=datetime.now(timezone.utc),
-    ),
-    Patient(
-        id=UUID("22222222-2222-2222-2222-222222222222"),
-        patient_id="PAT-2026-00002",
-        first_name="Robert",
-        last_name="Chen",
-        date_of_birth=date(1972, 8, 24),
-        gender="male",
-        blood_group="A+",
-        phone_primary="+1-555-0102",
-        email="robert.chen@example.com",
-        allergies=[],
-        chronic_conditions=["Type 2 Diabetes"],
-        current_medications=["Metformin 500mg"],
-        status="active",
-        created_at=datetime.now(timezone.utc),
-    ),
-    Patient(
-        id=UUID("33333333-3333-3333-3333-333333333333"),
-        patient_id="PAT-2026-00003",
-        first_name="Emily",
-        last_name="Davis",
-        date_of_birth=date(1996, 11, 3),
-        gender="female",
-        blood_group="B+",
-        phone_primary="+1-555-0103",
-        email="emily.davis@example.com",
-        allergies=["Peanuts", "Sulfa drugs"],
-        chronic_conditions=[],
-        current_medications=[],
-        status="active",
-        created_at=datetime.now(timezone.utc),
-    ),
-]
-
 
 class PatientService:
     """Service for patient operations."""
@@ -83,10 +32,7 @@ class PatientService:
             )
 
         # Generate patient ID
-        try:
-            patient_id = await self.repository.generate_patient_id()
-        except Exception:
-            patient_id = f"PAT-{datetime.now().year}-{len(DEV_PATIENTS) + 1:05d}"
+        patient_id = await self.repository.generate_patient_id()
 
         # Create patient
         patient_data = data.model_dump()
@@ -117,47 +63,26 @@ class PatientService:
             self.db.add(patient)
             await self.db.commit()
             await self.db.refresh(patient)
-        except Exception as exc:
-            try:
-                await self.db.rollback()
-            except Exception:
-                pass
-            from sqlalchemy.exc import IntegrityError
-
-            if isinstance(exc, IntegrityError):
-                if await self.check_duplicate_phone(data.phone_primary):
-                    raise AlreadyExistsError(
-                        f"Patient with phone number {data.phone_primary}"
-                    ) from exc
-                raise
-            DEV_PATIENTS.insert(0, patient)
+        except IntegrityError as exc:
+            await self.db.rollback()
+            if await self.check_duplicate_phone(data.phone_primary):
+                raise AlreadyExistsError(f"Patient with phone number {data.phone_primary}") from exc
+            raise
 
         return patient
 
     async def get_by_id(self, patient_uuid: UUID) -> Patient:
         """Get patient by UUID."""
-        try:
-            patient = await self.repository.get(patient_uuid)
-            if patient:
-                return patient
-        except Exception:
-            pass
-        for p in DEV_PATIENTS:
-            if p.id == patient_uuid:
-                return p
+        patient = await self.repository.get(patient_uuid)
+        if patient:
+            return patient
         raise NotFoundError("Patient", str(patient_uuid))
 
     async def get_by_patient_id(self, patient_id: str) -> Patient:
         """Get patient by patient_id (PAT-YYYY-XXXXX)."""
-        try:
-            patient = await self.repository.get_by_patient_id(patient_id)
-            if patient:
-                return patient
-        except Exception:
-            pass
-        for p in DEV_PATIENTS:
-            if p.patient_id == patient_id:
-                return p
+        patient = await self.repository.get_by_patient_id(patient_id)
+        if patient:
+            return patient
         raise NotFoundError("Patient", patient_id)
 
     async def get_all(
@@ -165,33 +90,23 @@ class PatientService:
         skip: int = 0,
         limit: int = 20,
         status: Optional[str] = None,
+        search: str = "",
     ) -> tuple[list[Patient], int]:
-        """Get all patients with pagination."""
-        try:
-            # Build query
-            query = select(Patient)
-            count_query = select(func.count()).select_from(Patient)
-
-            if status:
-                query = query.where(Patient.status == status)
-                count_query = count_query.where(Patient.status == status)
-            else:
-                query = query.where(Patient.status != "archived")
-                count_query = count_query.where(Patient.status != "archived")
-
-            # Get total count
-            result = await self.db.execute(count_query)
-            total = result.scalar_one()
-
-            # Get patients
-            query = query.order_by(Patient.created_at.desc()).offset(skip).limit(limit)
-            result = await self.db.execute(query)
-            patients = list(result.scalars().all())
-
-            return patients, total
-        except Exception:
-            patients = [p for p in DEV_PATIENTS if not status or p.status == status]
-            return patients[skip : skip + limit], len(patients)
+        filters = [Patient.status == status] if status and status != "all" else []
+        if status is None:
+            filters.append(Patient.status != "archived")
+        if term := search.strip():
+            filters.append(or_(
+                (Patient.first_name + " " + Patient.last_name).icontains(term, autoescape=True),
+                Patient.phone_primary.icontains(term, autoescape=True),
+                Patient.patient_id.icontains(term, autoescape=True),
+            ))
+        total = await self.db.scalar(select(func.count(Patient.id)).where(*filters))
+        rows = await self.db.scalars(
+            select(Patient).where(*filters).order_by(Patient.created_at.desc(), Patient.id)
+            .offset(skip).limit(limit)
+        )
+        return list(rows), total or 0
 
     async def update(self, patient_uuid: UUID, data: PatientUpdate) -> Patient:
         """Update a patient."""
@@ -233,41 +148,9 @@ class PatientService:
         query: str,
         skip: int = 0,
         limit: int = 20,
+        status: Optional[str] = None,
     ) -> tuple[list[Patient], int]:
-        """Search patients by name, phone, or patient_id."""
-        try:
-            patients = await self.repository.search(query, skip, limit)
-
-            # Get total count for search
-            from sqlalchemy import or_
-            search_term = f"%{query}%"
-            count_result = await self.db.execute(
-                select(func.count())
-                .select_from(Patient)
-                .where(
-                    Patient.status != "archived",
-                    or_(
-                        Patient.first_name.ilike(search_term),
-                        Patient.last_name.ilike(search_term),
-                        Patient.phone_primary.ilike(search_term),
-                        Patient.patient_id.ilike(search_term),
-                    )
-                )
-            )
-            total = count_result.scalar_one()
-
-            return patients, total
-        except Exception:
-            q = query.lower()
-            filtered = [
-                p
-                for p in DEV_PATIENTS
-                if q in p.first_name.lower()
-                or q in p.last_name.lower()
-                or q in p.phone_primary
-                or q in p.patient_id.lower()
-            ]
-            return filtered[skip : skip + limit], len(filtered)
+        return await self.get_all(skip, limit, status, query)
 
     async def check_duplicate_phone(self, phone: str, exclude_id: Optional[UUID] = None) -> bool:
         """Check if a phone number already exists (handles '+' decoded as space in query params)."""
@@ -287,6 +170,7 @@ class PatientService:
     async def get_patient_history(
         self,
         patient_uuid: UUID,
+        doctor_id: UUID,
         skip: int = 0,
         limit: int = 20,
     ) -> tuple[list[Visit], int]:
@@ -295,7 +179,7 @@ class PatientService:
 
         query = (
             select(Visit)
-            .where(Visit.patient_id == patient.id)
+            .where(Visit.patient_id == patient.id, Visit.doctor_id == doctor_id)
             .order_by(Visit.visit_date.desc())
             .offset(skip)
             .limit(limit)
@@ -306,7 +190,7 @@ class PatientService:
         count_result = await self.db.execute(
             select(func.count())
             .select_from(Visit)
-            .where(Visit.patient_id == patient.id)
+            .where(Visit.patient_id == patient.id, Visit.doctor_id == doctor_id)
         )
         total = count_result.scalar_one()
 

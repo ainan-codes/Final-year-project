@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -49,7 +49,6 @@ import {
   ChevronUp,
   ChevronDown,
   Copy,
-  Search,
 } from "lucide-react";
 import { formatDateTime, cn } from "@/lib/utils";
 import type { Report, ReportMedication, ReportUpdatePayload } from "@/types";
@@ -100,122 +99,6 @@ function parseDurationDays(val?: string | number | null): number | undefined {
   return n;
 }
 
-const CLINICAL_DRUG_PRESETS: Array<{
-  category: string;
-  chipLabel: string;
-  name: string;
-  generic: string;
-  hindi_name: string;
-  dosage: string;
-  frequency: string;
-  times_per_day: number;
-  timing: string;
-  timing_hindi: string;
-  duration: string;
-  route: string;
-}> = [
-    {
-      category: "Fever & Pain",
-      chipLabel: "+ Tab. Dolo 650mg",
-      name: "Tab. Dolo 650mg",
-      generic: "Paracetamol 650mg",
-      hindi_name: "डोलो 650 मि.ग्रा.",
-      dosage: "1 Tablet",
-      frequency: "TDS [ 1 - 1 - 1 ]",
-      times_per_day: 3,
-      timing: "After Meals",
-      timing_hindi: "भोजन के बाद",
-      duration: "5 Days",
-      route: "Oral",
-    },
-    {
-      category: "Fever & Pain",
-      chipLabel: "+ Tab. Combiflam",
-      name: "Tab. Combiflam",
-      generic: "Ibuprofen 400mg + Paracetamol 325mg",
-      hindi_name: "कॉम्बिफ़्लैम टैबलेट",
-      dosage: "1 Tablet",
-      frequency: "BD [ 1 - 0 - 1 ]",
-      times_per_day: 2,
-      timing: "After Meals",
-      timing_hindi: "भोजन के बाद",
-      duration: "3 Days",
-      route: "Oral",
-    },
-    {
-      category: "Antibiotics",
-      chipLabel: "+ Tab. Azithromycin 500mg",
-      name: "Tab. Azithromycin 500mg",
-      generic: "Azithromycin 500mg",
-      hindi_name: "एज़िथ्रोमाइसिन 500 मि.ग्रा.",
-      dosage: "1 Tablet",
-      frequency: "OD [ 0 - 0 - 1 ]",
-      times_per_day: 1,
-      timing: "After Meals",
-      timing_hindi: "भोजन के बाद",
-      duration: "3 Days",
-      route: "Oral",
-    },
-    {
-      category: "Antibiotics",
-      chipLabel: "+ Tab. Augmentin 625",
-      name: "Tab. Augmentin 625 Duo",
-      generic: "Amoxicillin 500mg + Clavulanic Acid 125mg",
-      hindi_name: "ऑगमेंटिन 625 डुओ",
-      dosage: "1 Tablet",
-      frequency: "BD [ 1 - 0 - 1 ]",
-      times_per_day: 2,
-      timing: "After Meals",
-      timing_hindi: "भोजन के बाद",
-      duration: "5 Days",
-      route: "Oral",
-    },
-    {
-      category: "Gastro",
-      chipLabel: "+ Cap. Pan 40mg",
-      name: "Cap. Pan 40mg",
-      generic: "Pantoprazole 40mg",
-      hindi_name: "पैन 40 कैप्सूल",
-      dosage: "1 Capsule",
-      frequency: "OD [ 1 - 0 - 0 ]",
-      times_per_day: 1,
-      timing: "Empty Stomach",
-      timing_hindi: "सुबह खाली पेट",
-      duration: "5 Days",
-      route: "Oral",
-    },
-    {
-      category: "Respiratory",
-      chipLabel: "+ Tab. Monticope",
-      name: "Tab. Monticope",
-      generic: "Levocetirizine 5mg + Montelukast 10mg",
-      hindi_name: "मॉन्टीकोप टैबलेट",
-      dosage: "1 Tablet",
-      frequency: "OD [ 0 - 0 - 1 ]",
-      times_per_day: 1,
-      timing: "At Bedtime",
-      timing_hindi: "रात को सोने से पहले",
-      duration: "7 Days",
-      route: "Oral",
-    },
-    {
-      category: "Chronic",
-      chipLabel: "+ Tab. Telma 40mg",
-      name: "Tab. Telma 40mg",
-      generic: "Telmisartan 40mg",
-      hindi_name: "टेल्मा 40 मि.ग्रा.",
-      dosage: "1 Tablet",
-      frequency: "OD [ 1 - 0 - 0 ]",
-      times_per_day: 1,
-      timing: "After Meals",
-      timing_hindi: "सुबह नाश्ते के बाद",
-      duration: "1 Month",
-      route: "Oral",
-    },
-  ];
-
-const PRESET_CATEGORIES = ["All", "Fever & Pain", "Antibiotics", "Respiratory", "Gastro", "Chronic"];
-
 const DOSAGE_PILLS = [
   "1 Tablet",
   "2 Tablets",
@@ -246,8 +129,6 @@ const DURATION_PILLS = ["3 Days", "5 Days", "7 Days", "10 Days", "14 Days", "1 M
 
 function resolveMedicationSlots(med: ReportMedication) {
   const combined = `${med.frequency || ""} ${med.timing || ""} ${med.special_instructions || med.instructions || ""}`.toLowerCase();
-  const rel = (med.relation_to_food || "").toLowerCase();
-  const tpd = Number(med.times_per_day || 0);
   let morning = false;
   let afternoon = false;
   let evening = false;
@@ -267,7 +148,7 @@ function resolveMedicationSlots(med: ReportMedication) {
     afternoon = Number(m3[2]) > 0;
     night = Number(m3[3]) > 0;
   } else {
-    const mWord = /\b(morning|breakfast|subah|ravile|am)\b|सुबह|नाश्त/.test(combined) || rel === "empty_stomach" || combined.includes("empty stomach");
+    const mWord = /\b(morning|breakfast|subah|ravile|am)\b|सुबह|नाश्त/.test(combined);
     const aWord = /\b(afternoon|lunch|noon|midday|uchakku|dopahar)\b|दोपहर/.test(combined);
     const eWord = /\b(evening|shaam|sham)\b|शाम/.test(combined);
     const nWord = /\b(night|bedtime|bed\s*time|sleep|dinner|hs|raat|raathri|pm)\b|रात|सोने/.test(combined);
@@ -277,29 +158,8 @@ function resolveMedicationSlots(med: ReportMedication) {
       afternoon = aWord;
       evening = eWord;
       night = nWord;
-      const cnt = Number(morning) + Number(afternoon) + Number(evening) + Number(night);
-      if (tpd === 2 && /\b(twice|bd|two\s+times)\b/.test(combined) && cnt < 2) {
-        morning = true;
-        night = true;
-      } else if (tpd === 3 && /\b(thrice|tds|tid|three\s+times)\b/.test(combined) && cnt < 3) {
-        morning = true;
-        afternoon = true;
-        night = true;
-      } else if (tpd >= 4 && /\b(qid|four\s+times)\b/.test(combined)) {
-        morning = afternoon = evening = night = true;
-      }
     } else if (/\b(sos|as\s+needed|when\s+needed|when\s+required|prn)\b/.test(combined) && !/\b(od|bd|tds|tid|qid|once|twice|thrice|daily)\b/.test(combined)) {
       asNeeded = true;
-    } else if (tpd >= 4 || /\b(qid|four\s+times)\b/.test(combined)) {
-      morning = afternoon = evening = night = true;
-    } else if (tpd === 3 || /\b(tds|tid|thrice|three\s+times)\b/.test(combined)) {
-      morning = afternoon = night = true;
-    } else if (tpd === 2 || /\b(bd|twice|two\s+times)\b/.test(combined)) {
-      morning = night = true;
-    } else if (/\bhs\b/.test(combined)) {
-      night = true;
-    } else if (tpd === 1 || /\b(od|once|daily|every\s*day)\b/.test(combined)) {
-      morning = true;
     }
   }
 
@@ -315,8 +175,6 @@ export default function ReportDetailPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<string>("All");
-  const [presetSearch, setPresetSearch] = useState<string>("");
   const [iframeHeight, setIframeHeight] = useState<number>(640);
 
   const { data: report, isLoading } = useReport(reportId);
@@ -339,17 +197,6 @@ export default function ReportDetailPage() {
     red_flags: "",
   });
 
-  const filteredPresets = useMemo(() => {
-    return CLINICAL_DRUG_PRESETS.filter((p) => {
-      const matchesCategory = selectedCategory === "All" || p.category === selectedCategory;
-      const matchesSearch =
-        !presetSearch.trim() ||
-        p.name.toLowerCase().includes(presetSearch.toLowerCase()) ||
-        p.generic.toLowerCase().includes(presetSearch.toLowerCase()) ||
-        p.hindi_name.includes(presetSearch);
-      return matchesCategory && matchesSearch;
-    });
-  }, [selectedCategory, presetSearch]);
 
   useEffect(() => {
     if (report) {
@@ -412,35 +259,6 @@ export default function ReportDetailPage() {
     const newMed: ReportMedication = {
       id: `med-${Date.now()}`,
       name: "",
-      generic: "",
-      hindi_name: "",
-      dosage: "1 Tablet",
-      frequency: "BD [ 1 - 0 - 1 ]",
-      times_per_day: 2,
-      timing: "After Meals",
-      timing_hindi: "भोजन के बाद",
-      duration: "5 Days",
-      route: "Oral",
-    };
-    setFormData((prev) => ({
-      ...prev,
-      medications: [...(prev.medications || []), newMed],
-    }));
-  };
-
-  const handleAddPreset = (preset: (typeof CLINICAL_DRUG_PRESETS)[0]) => {
-    const newMed: ReportMedication = {
-      id: `med-${Date.now()}`,
-      name: preset.name,
-      generic: preset.generic,
-      hindi_name: preset.hindi_name,
-      dosage: preset.dosage,
-      frequency: preset.frequency,
-      times_per_day: preset.times_per_day,
-      timing: preset.timing,
-      timing_hindi: preset.timing_hindi,
-      duration: preset.duration,
-      route: preset.route,
     };
     setFormData((prev) => ({
       ...prev,
@@ -495,6 +313,10 @@ export default function ReportDetailPage() {
 
   const handleSaveReport = async () => {
     setSaveError(null);
+    if (formData.medications.some((med) => !med.name.trim())) {
+      setSaveError("Enter the prescribed name or remove the empty medication row.");
+      return;
+    }
     try {
       const payload: ReportUpdatePayload = {
         diagnosis: formData.diagnosis.trim(),
@@ -503,7 +325,7 @@ export default function ReportDetailPage() {
         vitals: formData.vitals.trim(),
         medications: formData.medications.map((m) => ({
           name: m.name,
-          type: m.type || "tablet",
+          type: m.type,
           generic: m.generic?.trim() || undefined,
           hindi_name: m.hindi_name?.trim() || undefined,
           dosage: m.dosage || "-",
@@ -514,7 +336,7 @@ export default function ReportDetailPage() {
           relation_to_food: m.relation_to_food,
           duration: m.duration?.trim() || undefined,
           duration_days: parseDurationDays(m.duration_days ?? m.duration),
-          route: m.route || "Oral",
+          route: m.route,
           special_instructions: m.special_instructions || m.instructions || undefined,
           instructions_hindi: m.timing_hindi || m.instructions_hindi,
         })),
@@ -882,58 +704,6 @@ export default function ReportDetailPage() {
               </Button>
             </div>
 
-            {/* Doctor-triggered OPD Preset Bar */}
-            <div className="p-4 rounded-lg bg-muted/40 border border-border space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-muted-foreground">
-                  Quick Clinic Presets (click to add)
-                </span>
-                <div className="relative w-full sm:w-56">
-                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                  <Input
-                    value={presetSearch}
-                    onChange={(e) => setPresetSearch(e.target.value)}
-                    placeholder="Filter presets..."
-                    className="pl-8 h-8 text-xs bg-card"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {PRESET_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat)}
-                    className={cn(
-                      "px-2.5 py-1 rounded-md text-xs font-medium transition-colors",
-                      selectedCategory === cat
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-card border border-border text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {filteredPresets.map((preset, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => handleAddPreset(preset)}
-                    className="text-xs px-2.5 py-1.5 rounded-md border border-border bg-card hover:border-primary/50 hover:bg-accent/40 text-foreground font-medium transition-colors"
-                  >
-                    {preset.chipLabel}{" "}
-                    <span className="text-[10px] text-muted-foreground font-mono">
-                      ({preset.frequency.split(" ")[0]})
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
             {/* Medication Rows */}
             <div className="space-y-4">
               {(formData.medications || []).length === 0 ? (
@@ -943,7 +713,7 @@ export default function ReportDetailPage() {
                     No medications currently listed
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Click a clinic preset above or add a custom medication below.
+                    Add a medication only after confirming the order with the clinician.
                   </p>
                   <Button size="sm" variant="default" onClick={handleAddMedication}>
                     <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />

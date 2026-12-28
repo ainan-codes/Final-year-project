@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { ListNavigation, LoadError } from "@/components/ui/list-navigation";
 import Link from "next/link";
 import {
   usePatient,
@@ -59,8 +60,11 @@ export default function PatientDetailPage() {
   const [editChronic, setEditChronic] = useState("");
   const [editMeds, setEditMeds] = useState("");
 
-  const { data: patient, isLoading } = usePatient(patientId);
-  const { data: history, isLoading: historyLoading } = usePatientHistory(patientId);
+  const { data: patient, isLoading, isError, refetch } = usePatient(patientId);
+  const [historyOffset, setHistoryOffset] = useState(0);
+  const historyPage = usePatientHistory(patientId, historyOffset, 20);
+  const history = historyPage.data?.results;
+  const historyLoading = historyPage.isLoading;
   const updateMutation = useUpdatePatient();
   const deleteMutation = useDeletePatient();
 
@@ -110,6 +114,7 @@ export default function PatientDetailPage() {
     );
   }
 
+  if (isError) return <LoadError label="patient chart" retry={refetch} />;
   if (!patient) {
     return (
       <Card className="p-12 text-center border-dashed" role="alert">
@@ -315,8 +320,9 @@ export default function PatientDetailPage() {
             Overview &amp; Contact
           </TabsTrigger>
           <TabsTrigger value="history" className="px-4 py-2 text-xs font-semibold">
-            Visit History ({Array.isArray(history) ? history.length : 0})
+            Visit History ({historyPage.data?.total ?? "…"})
           </TabsTrigger>
+          <Button asChild variant="ghost" size="sm"><Link href={`/reports?patient_id=${patient.id}`}>Patient reports</Link></Button>
           <TabsTrigger value="medical" className="px-4 py-2 text-xs font-semibold">
             Conditions &amp; Regimen
           </TabsTrigger>
@@ -427,7 +433,7 @@ export default function PatientDetailPage() {
               </Button>
             </div>
 
-            {historyLoading ? (
+            {historyPage.isError ? <LoadError label="visit history" retry={historyPage.refetch} /> : historyLoading ? (
               <div className="space-y-3 pt-4">
                 {[...Array(3)].map((_, i) => (
                   <Skeleton key={i} className="h-16 rounded-lg" />
@@ -484,6 +490,7 @@ export default function PatientDetailPage() {
               </ul>
             )}
           </Card>
+          {historyPage.data && <ListNavigation skip={historyOffset} limit={20} total={historyPage.data.total} onChange={setHistoryOffset} />}
         </TabsContent>
 
         <TabsContent value="medical">

@@ -25,10 +25,10 @@ export function usePatient(id: string) {
   });
 }
 
-export function usePatientHistory(id: string) {
+export function usePatientHistory(id: string, skip: number, limit: number) {
   return useQuery({
-    queryKey: queryKeys.patients.history(id),
-    queryFn: () => patientsApi.getHistory(id),
+    queryKey: [...queryKeys.patients.history(id), skip, limit],
+    queryFn: () => patientsApi.getHistory(id, skip, limit),
     enabled: !!id,
   });
 }

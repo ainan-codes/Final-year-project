@@ -156,7 +156,7 @@ async def get_visit(
         "has_recording": visit.recording is not None,
         "recording_id": str(visit.recording.id) if visit.recording else None,
         "recording_language": visit.recording.language if visit.recording else None,
-        "transcript": visit.recording.transcript if visit.recording else None,
+        "transcript": visit.source_transcript or (visit.recording.transcript if visit.recording else None),
         "has_prescription": visit.prescription is not None,
         "medications": visit.prescription.medications if visit.prescription else [],
         "investigations": visit.prescription.investigations if visit.prescription else [],

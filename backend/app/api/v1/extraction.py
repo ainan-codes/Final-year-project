@@ -86,7 +86,9 @@ async def extract_full(
 
         # If visit_id provided, save to database
         if request.visit_id:
-            await service.save_extraction_to_visit(request.visit_id, extraction)
+            target_visit.source_transcript = request.transcript
+            if not await service.save_extraction_to_visit(request.visit_id, extraction):
+                raise HTTPException(status_code=500, detail="Could not save the extracted visit")
 
         return extraction
 
@@ -276,13 +278,13 @@ async def extract_and_save_to_visit(
     recording = recording_result.scalars().first()
 
     if not transcript_text:
-        if not recording or not recording.transcript:
+        transcript_text = visit.source_transcript or (recording.transcript if recording else None)
+        if not transcript_text:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"No transcript found for visit {visit_id}",
             )
-        transcript_text = recording.transcript
-        lang = recording.language or lang
+        lang = (recording.language if recording else None) or lang
     elif recording and recording.transcript != transcript_text:
         recording.transcript = transcript_text
 
@@ -301,6 +303,7 @@ async def extract_and_save_to_visit(
     service = ExtractionService(db)
     extraction = await service.extract_all(request)
 
+    visit.source_transcript = transcript_text
     saved = await service.save_extraction_to_visit(
         visit_id=visit_id,
         extraction=extraction,

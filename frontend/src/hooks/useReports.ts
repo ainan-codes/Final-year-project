@@ -9,6 +9,7 @@ export function useReports(params?: {
   visit_id?: string;
   patient_id?: string;
   status?: string;
+  report_type?: string;
   search?: string;
   skip?: number;
   limit?: number;

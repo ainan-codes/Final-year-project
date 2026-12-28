@@ -498,7 +498,7 @@ def test_clinical_vitals_diagnosis_night_meds_and_notes_noise_hardening() -> Non
     """Spoken vitals slips, night tablets, disease ICD mapping, and intro chatter filter work accurately."""
     from app.services.speech_to_text import _denoise_audio_float32, normalize_clinical_speech_terms
 
-    assert "120/80" in normalize_clinical_speech_terms("BP about 120 bar 18")
+    assert "120/18" in normalize_clinical_speech_terms("BP about 120 bar 18")
     assert "Paracetamol" in normalize_clinical_speech_terms("Take tablet parasyetomol 500mg for so throat")
     assert "sore throat" in normalize_clinical_speech_terms("Take tablet parasyetomol 500mg for so throat").lower()
 
@@ -532,7 +532,7 @@ def test_clinical_vitals_diagnosis_night_meds_and_notes_noise_hardening() -> Non
         "Take Tablet Parasyetomol 500mg twice daily after food for 5 days."
     )
     parsed = parse_transcript_strict(noisy_consult)
-    assert parsed["vitals"]["blood_pressure"] == "120/80"
+    assert parsed["vitals"]["blood_pressure"] is None
     assert parsed["vitals"]["temperature"] == 102.0
     assert parsed["symptoms"]["diagnosis"] == "Viral Fever"
     assert parsed["symptoms"]["diagnosis_code"] == "B34.9"
@@ -653,9 +653,9 @@ async def test_groq_1h_chunked_bundle_and_model_fallback(monkeypatch: pytest.Mon
     assert len(seen_prompts) >= 2
     assert res.clinical_filter.filtered_count >= 25
     assert res.patient_details and res.patient_details.name == "Ramesh Nair"
-    assert res.vitals.blood_pressure == "120/80"
-    assert res.vitals.temperature == 102.2  # 39.0 C converted to F; invalid 32 F rejected!
-    assert res.vitals.spo2 == 98
+    assert res.vitals.blood_pressure is None
+    assert res.vitals.temperature is None  # The provider supplied a temperature absent from the transcript.
+    assert res.vitals.spo2 is None
     assert res.diagnosis == "Viral Fever" and res.diagnosis_code == "B34.9"
     med_names = [m.name for m in (res.prescription.medications or [])]
     assert "At" not in med_names

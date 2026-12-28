@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { ListNavigation, LoadError } from "@/components/ui/list-navigation";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { usePatients } from "@/hooks/usePatients";
@@ -38,25 +39,24 @@ export default function PatientsPage() {
   const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState<string>("all");
   const [viewMode, setViewMode] = useState<"grid" | "table">("table");
+  const [skip, setSkip] = useState(0);
+  const limit = 25;
   const debouncedSearch = useDebounce(search, 250);
 
   useEffect(() => {
     const param = searchParams.get("search") || "";
-    if (param) {
-      setSearch((prev) => (param !== prev ? param : prev));
-    }
+    setSearch(param);
+    setSkip(0);
   }, [searchParams]);
 
-  const { data, isLoading } = usePatients({
+  const { data, isLoading, isError, refetch } = usePatients({
     search: debouncedSearch || undefined,
-    status: status !== "all" ? status : undefined,
-    limit: 50,
+    status,
+    skip,
+    limit,
   });
 
-  const filteredPatients =
-    status === "all"
-      ? data?.results
-      : data?.results?.filter((p) => p.status === status);
+  const filteredPatients = data?.results;
 
   return (
     <div className="space-y-6 pb-12">
@@ -93,13 +93,13 @@ export default function PatientsPage() {
             <Input
               placeholder="Search by name, phone, or patient ID..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSkip(0); setSearch(e.target.value); }}
               className="pl-9 h-10 bg-card"
               aria-label="Search patients"
             />
           </div>
 
-          <Select value={status} onValueChange={setStatus}>
+          <Select value={status} onValueChange={(value) => { setSkip(0); setStatus(value); }}>
             <SelectTrigger className="w-36 h-10 bg-card text-xs font-medium">
               <Filter className="mr-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
               <SelectValue placeholder="Status" />
@@ -116,7 +116,7 @@ export default function PatientsPage() {
         <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
           {!isLoading && (
             <span className="text-xs font-medium text-muted-foreground tabular-nums">
-              {filteredPatients?.length || 0} records
+              {data?.total ?? 0} records
             </span>
           )}
 
@@ -150,7 +150,7 @@ export default function PatientsPage() {
       </div>
 
       {/* Patient Records */}
-      {isLoading ? (
+      {isError ? <LoadError label="patients" retry={refetch} /> : isLoading ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[...Array(6)].map((_, i) => (
             <Skeleton key={i} className="h-40 rounded-xl" />
@@ -345,6 +345,7 @@ export default function PatientsPage() {
           </div>
         </Card>
       )}
+      {data && <ListNavigation skip={skip} limit={limit} total={data.total} onChange={setSkip} />}
     </div>
   );
 }

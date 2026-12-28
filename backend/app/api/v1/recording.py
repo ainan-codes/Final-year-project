@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Optional
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import (
     APIRouter,
     File,
@@ -37,12 +38,6 @@ from app.schemas.recording import (
 from app.services.llm import get_llm_engine_status
 from app.services.recording import RecordingService, session_manager
 from app.services.speech_to_text import get_stt_service
-
-try:
-    from sarvamai import SarvamAI
-    SARVAM_AVAILABLE = True
-except ImportError:
-    SARVAM_AVAILABLE = False
 
 logger = get_logger(__name__)
 
@@ -126,6 +121,7 @@ async def get_recording_engine_status():
     llm_status = await get_llm_engine_status()
     return {
         **stt_status,
+        "sarvam_configured": bool(settings.SARVAM_API_KEY),
         **llm_status,
     }
 
@@ -169,115 +165,32 @@ async def transcribe_with_sarvam(
     file: UploadFile = File(...),
     language: str = Form(default="en-IN"),
 ):
-    """Transcribe using Sarvam AI for real-time extraction with clinical context"""
-    
-    if not SARVAM_AVAILABLE:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail="Sarvam AI SDK not available. Install with: pip install sarvamai"
-        )
-    
+    """Transcribe a short uploaded clip using the configured speech provider."""
     if not settings.SARVAM_API_KEY:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Sarvam API key not configured"
-        )
-    
-    # Stream file to temp
-    tmp_path, total_bytes = await _stream_upload_to_tempfile(file)
-    
-    if total_bytes == 0:
-        if tmp_path.exists():
-            try:
-                tmp_path.unlink()
-            except OSError:
-                pass
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Uploaded audio file is empty"
-        )
-    
+        raise HTTPException(status_code=503, detail="Sarvam API key is not configured")
+    head = await file.read(1)
+    if not head:
+        raise HTTPException(status_code=400, detail="Uploaded audio file is empty")
+    await file.seek(0)
+    lang = language.lower().split("-")[0]
+    code = "unknown" if lang in {"auto", "hinglish"} else f"{lang}-IN"
     try:
-        # Initialize Sarvam
-        sarvam = SarvamAI(api_subscription_key=settings.SARVAM_API_KEY)
-        
-        # For now, we'll use Sarvam for clinical extraction on transcribed text
-        # First transcribe with existing Whisper
-        stt_service = get_stt_service(language)
-        transcription_result = await stt_service.transcribe_audio_file(
-            tmp_path,
-            language=language,
-            model_size="small"
-        )
-        
-        transcript_text = transcription_result.text
-        
-        # Then use Sarvam Chat for clinical extraction
-        logger.info(f"Using Sarvam for clinical extraction on {len(transcript_text)} chars")
-        
-        response = sarvam.chat.completions(
-            model="sarvam-105b",
-            messages=[
-                {
-                    "role": "system",
-                    "content": "You are a medical assistant. Extract ALL clinical information including EVERY medication with exact dosage, frequency, duration."
-                },
-                {
-                    "role": "user",
-                    "content": f"""Extract complete clinical data from this consultation. CRITICAL: Extract EVERY medication mentioned.
-
-{transcript_text}
-
-Return ONLY valid JSON (no markdown):
-{{
-  "chief_complaint": "...",
-  "symptoms": ["..."],
-  "physical_findings": "...",
-  "diagnosis": "...",
-  "medications": [
-    {{"name": "...", "dosage": "...", "frequency": "...", "duration_days": 0, "timing": "..."}}
-  ],
-  "vitals": {{"bp": "", "temp": "", "hr": "", "spo2": ""}},
-  "instructions": "...",
-  "follow_up": "..."
-}}"""
-                }
-            ],
-            temperature=0.3,
-            max_tokens=1500
-        )
-        
-        extraction = None
-        if hasattr(response, 'choices') and response.choices:
-            extraction_text = response.choices[0].message.content
-            try:
-                import json as json_lib
-                extraction = json_lib.loads(extraction_text)
-            except:
-                extraction = extraction_text
-        
-        return {
-            "status": "success",
-            "engine": "sarvam",
-            "language": language,
-            "transcript": transcript_text,
-            "extraction": extraction,
-            "transcript_length": len(transcript_text),
-            "file_size_bytes": total_bytes
-        }
-        
-    except Exception as e:
-        logger.error(f"Sarvam transcription error: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Sarvam transcription failed: {str(e)}"
-        )
-    finally:
-        if tmp_path.exists():
-            try:
-                tmp_path.unlink()
-            except OSError:
-                pass
+        async with httpx.AsyncClient(timeout=90) as client:
+            response = await client.post(
+                "https://api.sarvam.ai/speech-to-text",
+                headers={"api-subscription-key": settings.SARVAM_API_KEY},
+                data={"model": "saaras:v4", "mode": "transcribe", "language_code": code},
+                files={"file": (file.filename or "audio.wav", file.file, file.content_type)},
+            )
+        if response.status_code in {400, 413, 422}:
+            raise HTTPException(status_code=422, detail="Sarvam requires a supported audio clip up to 30 seconds.")
+        response.raise_for_status()
+        data = response.json()
+        if not isinstance(data.get("transcript"), str):
+            raise ValueError("Missing transcript")
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="Sarvam transcription failed") from exc
+    return {"engine": "sarvam", "language": data.get("language_code") or language, "transcript": data["transcript"]}
 
 
 @router.post("/transcribe-async", status_code=status.HTTP_202_ACCEPTED)
