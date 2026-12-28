@@ -503,10 +503,10 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
           <Logo size="sm" href="/" subtitle="Clinical Chart & Rx" />
           <div className="flex flex-wrap items-center gap-5">
-            <Link href="/dashboard" className="hover:text-foreground">Overview</Link>
+            <Link href="/dashboard" className="hover:text-foreground">Home</Link>
             <Link href="/recording" className="hover:text-foreground">Consultation</Link>
             <Link href="/patients" className="hover:text-foreground">Patients</Link>
-            <Link href="/reports" className="hover:text-foreground">Reports & Rx</Link>
+            <Link href="/reports" className="hover:text-foreground">Reports</Link>
             <Link href="/settings" className="hover:text-foreground">Settings</Link>
           </div>
           <p>&copy; {new Date().getFullYear()} MediLab Clinical Documentation</p>

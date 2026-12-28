@@ -31,13 +31,12 @@ interface MetricCardProps {
   value: string | number;
   icon: React.ComponentType<{ className?: string }>;
   subtitle: string;
-  href: string;
+  href?: string;
 }
 
 function MetricCard({ title, value, icon: Icon, subtitle, href }: MetricCardProps) {
-  return (
-    <Link href={href} className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      <Card className="p-5 hover:border-primary/40 hover:shadow-card-hover transition-all">
+  const card = (
+      <Card className={href ? "p-5 hover:border-primary/40 hover:shadow-card-hover transition-all" : "p-5"}>
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -53,8 +52,12 @@ function MetricCard({ title, value, icon: Icon, subtitle, href }: MetricCardProp
           </div>
         </div>
       </Card>
-    </Link>
   );
+  return href ? (
+    <Link href={href} className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {card}
+    </Link>
+  ) : card;
 }
 
 export default function DashboardPage() {
@@ -87,13 +90,13 @@ export default function DashboardPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-xl bg-card border border-border shadow-paper">
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-            Outpatient Desk • {formatDate(new Date())}
+            Clinic home • {formatDate(new Date())}
           </p>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
             {getGreeting()}, {user?.name || "Clinician"}
           </h1>
           <p className="text-sm text-muted-foreground">
-            {user?.hospital_name ? `${user.hospital_name}` : "OPD Clinic"}
+            {user?.hospital_name ? `${user.hospital_name}` : "Your clinic"}
             {user?.qualification ? ` • ${user.qualification}` : ""}
           </p>
         </div>
@@ -114,33 +117,32 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {summaryError && <LoadError label="clinic metrics" retry={reloadSummary} />}
+      {summaryError && <LoadError label="clinic totals" retry={reloadSummary} />}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
-          title="Registered Patients"
+          title="Patients"
           value={totalPatients}
-          subtitle="Active outpatient charts"
+          subtitle="Registered patients"
           icon={Users}
           href="/patients"
         />
         <MetricCard
-          title="Consultations Logged"
+          title="Consultations"
           value={totalVisits}
-          subtitle="Recorded OPD encounters"
+          subtitle="Visits recorded"
           icon={Stethoscope}
-          href="/analytics"
         />
         <MetricCard
-          title="Reports & Rx Issued"
+          title="Reports"
           value={totalReports}
-          subtitle="Printable clinical documents"
+          subtitle="Reports created"
           icon={FileText}
           href="/reports"
         />
         <MetricCard
-          title="In-Progress Visits"
+          title="Open Visits"
           value={openVisits}
-          subtitle="Open consultation charts"
+          subtitle="Visits to finish"
           icon={ClipboardList}
           href="#open-visits"
         />
@@ -234,10 +236,10 @@ export default function DashboardPage() {
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <Button size="sm" variant="ghost" asChild className="h-7 px-2 text-xs">
-                          <Link href={`/patients/${patient.id}`}>Chart</Link>
+                          <Link href={`/patients/${patient.id}`}>View</Link>
                         </Button>
                         <Button size="sm" variant="default" asChild className="h-7 px-2.5 text-xs">
-                          <Link href={`/recording?patient=${patient.id}`}>Consult</Link>
+                          <Link href={`/recording?patient=${patient.id}`}>Start visit</Link>
                         </Button>
                       </div>
                     </div>
@@ -252,8 +254,8 @@ export default function DashboardPage() {
         <div className="lg:col-span-5 min-w-0 space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-base font-bold text-foreground">Recent Reports &amp; Rx</h2>
-              <p className="text-xs text-muted-foreground">Latest signed or draft prescriptions</p>
+              <h2 className="text-base font-bold text-foreground">Recent reports</h2>
+              <p className="text-xs text-muted-foreground">Latest clinic reports</p>
             </div>
             <Button variant="ghost" size="sm" asChild className="text-xs font-semibold text-primary">
               <Link href="/reports">
@@ -274,7 +276,7 @@ export default function DashboardPage() {
               <FileText className="h-8 w-8 text-muted-foreground mx-auto mb-2 opacity-45" aria-hidden="true" />
               <p className="text-sm font-semibold text-foreground">No reports generated yet</p>
               <p className="text-xs text-muted-foreground mt-1 mb-4">
-                Complete a consultation to synthesize a prescription report.
+                Complete a consultation to create a report.
               </p>
               <Button size="sm" asChild>
                 <Link href="/recording">Start Consultation</Link>

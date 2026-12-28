@@ -89,3 +89,12 @@ All **3 / 404** backend failures are in real-audio local Whisper tests using `ti
 - The simulated Ollama/Groq/Gemini multi-key cascade and long-consultation integration selection passed **3/3**.
 - Local health check after restarting the updated servers: API `/health`, web `/`, and web `/verify/RPT-MISSING` each returned HTTP **200**. The missing QR page still requires a browser to call the API to show its not-found state.
 - The configured Groq and Gemini key fields in the local ignored `backend/.env` were empty during this pass. Multi-key failover was exercised with synthetic keys and mocked responses; no live provider accuracy or latency claim is made.
+
+## Simplified clinic interface follow-up
+
+- Removed the Practice Metrics destination from the sidebar and quick actions. Existing `/analytics` bookmarks redirect to Home. The dashboard still shows simple patient, consultation, report, and open-visit counts from persisted data.
+- Simplified the consultation entry screen to three steps and plain language. Audio quality choices retain the same underlying transcription options; the cloud option appears only when configured.
+- Frontend `npm run type-check` and `npm run lint` passed with no errors or warnings. `npm run build` passed and generated all 15 static pages.
+- Playwright Chromium navigation and consultation suite passed **15/15** against the local production build. This includes desktop navigation, mobile menu, old analytics redirect, patient selection, and visible recording controls after selection.
+- After the final Home wording cleanup, the production build passed again, the navigation subset passed **3/3**, and local web `/` and API `/health` returned HTTP **200**.
+- The earlier full-suite audio transcription and multilingual browser failures remain open. These UI checks do not establish clinical accuracy or a flawless end-to-end audio workflow.

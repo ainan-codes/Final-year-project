@@ -212,7 +212,7 @@ export default function RegisterPage() {
                   <FormItem>
                     <FormLabel className="text-xs font-semibold text-foreground">Hospital / Clinic</FormLabel>
                     <FormControl>
-                      <Input placeholder="City OPD Clinic" {...field} className="h-10" />
+                      <Input placeholder="Clinic name" {...field} className="h-10" />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

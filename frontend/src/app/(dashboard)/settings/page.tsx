@@ -223,7 +223,7 @@ export default function SettingsPage() {
               <div className="space-y-1">
                 <h2 className="font-bold text-lg text-foreground">{user?.name || "Clinician"}</h2>
                 <p className="text-xs text-muted-foreground">
-                  {user?.hospital_name || "OPD Clinic"}
+                  {user?.hospital_name || "Your clinic"}
                   {user?.qualification ? ` • ${user.qualification}` : ""}
                 </p>
                 <Badge variant="success" className="text-[11px]">
@@ -511,7 +511,7 @@ export default function SettingsPage() {
             <div>
               <h2 className="font-bold text-base text-foreground">Workspace Display Theme</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Persists across sessions for daytime OPD or night-shift lighting
+                Saves your light or dark display preference
               </p>
             </div>
 

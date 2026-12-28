@@ -2,15 +2,13 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/stores/authStore";
 import { useUIStore } from "@/stores/uiStore";
 import { useAuth } from "@/hooks/useAuth";
 import { usePatientSearch } from "@/hooks/usePatients";
 import { useReports } from "@/hooks/useReports";
 import { useDebounce } from "@/hooks/useDebounce";
-import { recordingApi } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -37,21 +35,17 @@ import {
   ChevronDown,
   Search,
   Plus,
-  Mic,
   Sun,
   Moon,
   FileText,
   Users,
-  BarChart3,
   Stethoscope,
   ArrowRight,
-  Cpu,
 } from "lucide-react";
 import { getInitials, formatPhone, formatDateTime } from "@/lib/utils";
 
 export function Header() {
   const router = useRouter();
-  const pathname = usePathname();
   const { user } = useAuthStore();
   const { toggleSidebar, theme, setTheme } = useUIStore();
   const { logout } = useAuth();
@@ -60,13 +54,6 @@ export function Header() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const debouncedPaletteQuery = useDebounce(paletteQuery, 200);
-
-  const { data: engineStatus } = useQuery({
-    queryKey: ["recording", "engine-status"],
-    queryFn: () => recordingApi.getEngineStatus(),
-    staleTime: 60_000,
-    retry: false,
-  });
 
   const { data: palettePatients } = usePatientSearch(debouncedPaletteQuery);
   const { data: recentReports } = useReports({ limit: 4 });
@@ -142,55 +129,13 @@ export function Header() {
               title="Open Quick Navigation (Ctrl+K)"
               aria-label="Open quick navigation shortcut"
             >
-              ⌘K
+              Ctrl K
             </button>
           </form>
         </div>
 
         {/* Right Controls */}
         <div className="flex items-center gap-2.5">
-          {/* Live Engine Status Indicator */}
-          <div
-            className="hidden xl:flex items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground whitespace-nowrap shrink-0"
-            title={
-              engineStatus
-                ? `STT: ${engineStatus.stt_engine} (${engineStatus.stt_model}, ${engineStatus.device})${
-                    engineStatus.local_model ? ` • Offline STT: ${engineStatus.local_model}` : ""
-                  } • LLM: ${engineStatus.extractor_engine || "deterministic"}${
-                    engineStatus.fallback_chain?.length
-                      ? ` • Cascade: ${engineStatus.fallback_chain.join(" -> ")}`
-                      : ""
-                  }`
-                : "Backend speech & clinical AI status"
-            }
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                engineStatus?.model_loaded ||
-                engineStatus?.offline_ready ||
-                engineStatus?.device === "cloud"
-                  ? "bg-emerald-600 dark:bg-emerald-400"
-                  : engineStatus
-                  ? "bg-amber-500"
-                  : "bg-stone-400"
-              }`}
-            />
-            <Cpu className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            <span className="font-mono text-[11px] text-foreground">
-              {engineStatus
-                ? `Whisper ${engineStatus.stt_model} (${engineStatus.device.toUpperCase()}) • ${
-                    engineStatus.ollama_available && engineStatus.ollama_model
-                      ? `Ollama ${engineStatus.ollama_model}`
-                      : engineStatus.extractor_engine?.startsWith("groq-")
-                      ? "Groq LLM"
-                      : engineStatus.extractor_engine?.startsWith("gemini-")
-                      ? "Gemini LLM"
-                      : "Local Rules"
-                  }`
-                : "Local Demo Mode"}
-            </span>
-          </div>
-
           <Button
             variant="outline"
             size="sm"
@@ -202,15 +147,6 @@ export function Header() {
               <span>New Patient</span>
             </Link>
           </Button>
-
-          {!pathname.startsWith("/recording") && (
-            <Button variant="outline" size="sm" asChild className="gap-1.5 text-xs h-9 font-semibold border-primary/35 text-primary hover:bg-accent">
-              <Link href="/recording">
-                <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Consultation</span>
-              </Link>
-            </Button>
-          )}
 
           {/* Theme Toggle */}
           <Button
@@ -297,7 +233,7 @@ export function Header() {
                     {user?.name || "Clinician"}
                   </span>
                   <span className="text-[10px] text-muted-foreground truncate max-w-[130px]">
-                    {user?.hospital_name || "OPD Clinic"}
+                    {user?.hospital_name || "Your clinic"}
                   </span>
                 </div>
                 <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
@@ -354,7 +290,7 @@ export function Header() {
             <Input
               value={paletteQuery}
               onChange={(e) => setPaletteQuery(e.target.value)}
-              placeholder="Type patient name, phone, or EHR ID..."
+              placeholder="Type patient name, phone, or ID..."
               autoFocus
               className="h-10"
             />
@@ -401,10 +337,8 @@ export function Header() {
                 {[
                   { label: "Start Consultation", href: "/recording", icon: Stethoscope },
                   { label: "Register Patient", href: "/patients/new", icon: Plus },
-                  { label: "Patient Registry", href: "/patients", icon: Users },
-                  { label: "Reports & Rx", href: "/reports", icon: FileText },
-                  { label: "Practice Metrics", href: "/analytics", icon: BarChart3 },
-                  { label: "Clinic Settings", href: "/settings", icon: Settings },
+                  { label: "Patients", href: "/patients", icon: Users },
+                  { label: "Reports", href: "/reports", icon: FileText },
                 ].map((action) => (
                   <button
                     key={action.href}

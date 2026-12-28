@@ -242,7 +242,7 @@ export default function RecordingPage() {
 
   useEffect(() => {
     if (userSelectedUploadModelRef.current || !engineStatus) return;
-    if (engineStatus.device === "cloud") {
+    if (engineStatus.device === "cloud" && engineStatus.groq_configured) {
       setUploadModelSize("large-v3-turbo");
       return;
     }
@@ -765,7 +765,7 @@ export default function RecordingPage() {
         }
         const durNote = result.duration_seconds ? ` • ${formatDuration(Math.round(result.duration_seconds))}` : "";
         setSwitchNotice(
-          `Transcribed ${file.name}${durNote} (${uploadModelSize.toUpperCase()} • ${langs.join(", ") || result.language || language})`
+          `Audio added from ${file.name}${durNote}. Language: ${langs.join(", ") || result.language || language}`
         );
       } else {
         setErrorMessage("No speech detected in uploaded audio file.");
@@ -908,12 +908,12 @@ export default function RecordingPage() {
           )}
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-              Outpatient Consultation Desk
+              New consultation
             </p>
             <h1 className="text-xl font-bold text-foreground">
               {selectedPatient
                 ? `${selectedPatient.first_name} ${selectedPatient.last_name}`
-                : "Select Patient & Begin Recording"}
+                : "Choose a patient"}
             </h1>
           </div>
         </div>
@@ -963,12 +963,6 @@ export default function RecordingPage() {
             </SelectContent>
           </Select>
 
-          <Badge variant="outline" className="text-[11px] font-mono py-1 px-2.5">
-            {engineStatus
-              ? `Whisper ${engineStatus.stt_model} • ${engineStatus.device.toUpperCase()}`
-              : "Offline Demo Mode"}
-          </Badge>
-
           {detectedLanguages.length > 0 && (
             <Badge variant="secondary" className="text-[11px] font-mono py-1 px-2.5">
               Detected: {detectedLanguages.map((l) => l.toUpperCase()).join(" + ")}
@@ -1002,23 +996,23 @@ export default function RecordingPage() {
 
       {!selectedPatient ? (
         /* ============================================================== */
-        /* STEP 1: PATIENT SELECTION WITH DISABLED RECORD CONSOLE PREVIEW */
+        /* STEP 1: PATIENT SELECTION */
         /* ============================================================== */
         <div className="grid gap-6 lg:grid-cols-12">
           <Card className="lg:col-span-7 p-6 space-y-5">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-foreground">
-                  1. Select Patient Chart
+                  Choose a patient
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Search by name, mobile number, or patient ID before starting audio capture
+                  Search by name, phone number, or patient ID.
                 </p>
               </div>
               <Button variant="outline" size="sm" asChild>
                 <Link href="/patients/new?return=/recording">
                   <UserPlus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                  Walk-In Patient
+                  New patient
                 </Link>
               </Button>
             </div>
@@ -1029,7 +1023,7 @@ export default function RecordingPage() {
                 aria-hidden="true"
               />
               <Input
-                placeholder="Search patient name, phone, or EHR ID..."
+                placeholder="Search patient name, phone, or ID..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-9 h-10 bg-background"
@@ -1095,63 +1089,13 @@ export default function RecordingPage() {
             )}
           </Card>
 
-          <Card className="lg:col-span-5 p-6 flex flex-col justify-between space-y-5 bg-card">
-            <div className="space-y-4">
-              <div>
-                <h2 className="text-base font-bold text-foreground">
-                  2. Pre-Consultation Console
-                </h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Select a patient on the left to activate live microphone capture, audio file upload, and extraction.
-                </p>
-              </div>
-
-              <SmoothWaveform isRecording={false} audioLevel={0} />
-
-              <div className="flex justify-center pt-1">
-                <RecordButton
-                  status="idle"
-                  disabled={true}
-                  onStart={() => { }}
-                  onStop={() => { }}
-                  onPause={() => { }}
-                  onResume={() => { }}
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5 text-xs pt-2">
-                <div className="p-3 rounded-lg border border-border bg-background">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
-                    Speech Engine
-                  </span>
-                  <span className="font-mono font-semibold text-foreground mt-0.5 block truncate">
-                    {engineStatus
-                      ? `Whisper ${engineStatus.stt_model} • ${engineStatus.device.toUpperCase()}`
-                      : "Local Check"}
-                  </span>
-                </div>
-                <div className="p-3 rounded-lg border border-border bg-background">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
-                    Default Language
-                  </span>
-                  <span className="font-semibold text-foreground mt-0.5 block truncate">
-                    {LANGUAGES.find((l) => l.code === language)?.label || language}
-                  </span>
-                </div>
-                <div className="p-3 rounded-lg border border-border bg-background col-span-2">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground block">
-                    Supported Audio Inputs &amp; Switching
-                  </span>
-                  <span className="text-muted-foreground mt-0.5 block">
-                    Live mic switching across inputs, WAV / MP3 / OGG / WebM / M4A uploads, and mid-consultation language toggles.
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg border border-border bg-muted/40 text-xs text-muted-foreground">
-              Every extracted symptom, vital, and tablet remains editable before generating the verified letterhead PDF.
-            </div>
+          <Card className="lg:col-span-5 p-6 space-y-5 bg-card">
+            <h2 className="text-base font-bold text-foreground">How it works</h2>
+            <ol className="space-y-4 text-sm text-foreground">
+              <li><span className="font-semibold">1. Select a patient</span><p className="text-muted-foreground mt-1">Choose a patient from the list or register a new one.</p></li>
+              <li><span className="font-semibold">2. Add the conversation</span><p className="text-muted-foreground mt-1">Record, upload audio, or type your notes.</p></li>
+              <li><span className="font-semibold">3. Review the report</span><p className="text-muted-foreground mt-1">Check the medicines and details before saving.</p></li>
+            </ol>
           </Card>
         </div>
       ) : (
@@ -1254,27 +1198,25 @@ export default function RecordingPage() {
                       className="w-56 h-8 text-xs font-medium bg-background"
                       aria-label="Transcription model"
                     >
-                      <SelectValue placeholder="Model tier" />
+                      <SelectValue placeholder="Audio quality" />
                     </SelectTrigger>
                     <SelectContent>
-                      {engineStatus?.sarvam_configured && <SelectItem value="sarvam" className="text-xs">Sarvam audio clip (up to 30 seconds)</SelectItem>}
+                      {engineStatus?.sarvam_configured && <SelectItem value="sarvam" className="text-xs">Short audio (up to 30 seconds)</SelectItem>}
                       <SelectItem value="large-v3" className="text-xs">
-                        Whisper Large-v3 (Local • Max Accuracy)
+                        Best quality (local)
                       </SelectItem>
-                      <SelectItem value="large-v3-turbo" className="text-xs">
-                        Whisper Large-v3-Turbo (Cloud • Groq Backup)
-                      </SelectItem>
+                      {engineStatus?.groq_configured && <SelectItem value="large-v3-turbo" className="text-xs">Fast cloud transcription</SelectItem>}
                       <SelectItem value="medium" className="text-xs">
-                        Whisper Medium (Local Balanced / GPU)
+                        Balanced (local)
                       </SelectItem>
                       <SelectItem value="small" className="text-xs">
-                        Whisper Small (Local Fast CPU)
+                        Fast (local)
                       </SelectItem>
                       <SelectItem value="base" className="text-xs">
-                        Whisper Base (Light CPU)
+                        Basic (local)
                       </SelectItem>
                       <SelectItem value="tiny" className="text-xs">
-                        Whisper Tiny (Ultra-Fast 1h Offline)
+                        Quick draft (local)
                       </SelectItem>
                     </SelectContent>
                   </Select>

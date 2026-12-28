@@ -45,28 +45,20 @@ test.describe("Recording Feature", () => {
       });
     });
 
-    test("displays recording button", async ({ page }) => {
+    test("shows recording controls after choosing a patient", async ({ page }) => {
       await page.goto("/recording");
-
-      // Check for record button
-      const recordButton = page.getByRole("button", { name: /record|start|mic/i }).or(
-        page.locator("[data-testid='record-button']")
-      );
-
-      await expect(recordButton.first()).toBeVisible();
+      const patient = page.locator("main button").filter({ hasText: "Select →" }).first();
+      await expect(patient).toBeVisible();
+      await patient.click();
+      await expect(page.getByRole("button", { name: "Start consultation recording" })).toBeVisible();
     });
 
-    test("recording button is disabled without patient", async ({ page }) => {
+    test("explains the consultation steps before patient selection", async ({ page }) => {
       await page.goto("/recording");
-
-      // Record button should be disabled when no patient selected
-      const recordButton = page.getByRole("button", { name: /record|start/i }).first();
-
-      if (await recordButton.isVisible()) {
-        const isDisabled = await recordButton.isDisabled();
-        // Button might be disabled or there might be a prompt
-        expect(isDisabled).toBeDefined();
-      }
+      await expect(page.getByRole("heading", { name: "How it works" })).toBeVisible();
+      await expect(page.getByText("1. Select a patient")).toBeVisible();
+      await expect(page.getByText("2. Add the conversation")).toBeVisible();
+      await expect(page.getByText("3. Review the report")).toBeVisible();
     });
   });
 
