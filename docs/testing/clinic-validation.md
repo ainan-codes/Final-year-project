@@ -1,4 +1,4 @@
-﻿# MediNote Clinic Validation Report
+# MediNote Clinic Validation Report
 
 Measured verification results after applying the clinician-reviewed workflow changes defined in [`docs/PROJECT_SYSTEM_PROMPT.md`](../PROJECT_SYSTEM_PROMPT.md).
 
@@ -20,6 +20,12 @@ Measured verification results after applying the clinician-reviewed workflow cha
 | Frontend lint | `npm run lint` | — | pass | 0 warnings/errors | — |
 | Frontend unit tests | `npm run test` (`vitest run`) | 51 | 51 | 0 | 55.72s |
 | Playwright Chromium | `playwright test --project=chromium` | 46 | 45 | 1 | ~2.8m |
+
+## Measured Accuracy
+
+- Medication name decisions on the 16 synthetic transcript cases were 16/16 (100%). This is a regression sample, not an estimate of clinical performance.
+- The three failed backend audio cases and the failed browser upload prevent a reliable end-to-end speech-to-prescription accuracy percentage. A clinician-labeled audio corpus is still needed.
+- The extraction confidence values are heuristic scores based on populated fields. They are not calibrated accuracy probabilities.
 
 ## Results by Layer
 
@@ -73,6 +79,3 @@ All **3 / 404** backend failures are in real-audio local Whisper tests using `ti
 - Live external provider calls (Sarvam, Groq, Gemini, Ollama) were **not** exercised with real API keys in this automated validation pass.
 - Real-world clinician review remains mandatory before any generated prescription or report is used clinically.
 - The full 404-test backend run predates the final persistence migration and Sarvam endpoint changes. The focused follow-up suite covers patient, extraction, visit, and report persistence. The Sarvam endpoint remains unverified with a live key.
-
-
-
