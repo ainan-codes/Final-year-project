@@ -1,5 +1,7 @@
 """AI Extraction API endpoints."""
 
+import logging
+
 from typing import Any, Optional
 from uuid import UUID
 
@@ -30,6 +32,7 @@ class VisitExtractBody(BaseModel):
     clinical_notes: Optional[str] = None
 
 router = APIRouter(prefix="/extraction", tags=["AI Extraction"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("/full", response_model=ExtractionResponse)
@@ -95,9 +98,10 @@ async def extract_full(
     except HTTPException:
         raise
     except Exception as e:
+        logger.error("Full extraction failed: %s", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Extraction failed: {str(e)}",
+            detail="Extraction failed. Please retry.",
         )
 
 

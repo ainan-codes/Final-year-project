@@ -1402,7 +1402,7 @@ class ReportService:
                         block = block[split_at:].strip()
                     if block:
                         paragraphs.append(block)
-                for idx_p, para in enumerate(paragraphs[:40]):
+                for idx_p, para in enumerate(paragraphs):
                     prefix = "<b>Clinician Notes:</b> " if idx_p == 0 else ""
                     story.append(Paragraph(f"{prefix}{self._esc(para)}", body_style))
 
@@ -1564,21 +1564,9 @@ class ReportService:
                     if inj.duration:
                         parts.append(f"for {self._esc(inj.duration)}")
                     inj_lines.append(" — ".join(parts[:2]) + (" " + " ".join(parts[2:]) if len(parts) > 2 else ""))
-                inj_tbl = Table(
-                    [[Paragraph("<font size='7.4' color='#1C4E41'><b>INJECTIONS &amp; PROCEDURAL DOSES</b></font><br/>" + "<br/>".join(inj_lines), body_style)]],
-                    colWidths=[content_w],
-                )
-                inj_tbl.setStyle(
-                    TableStyle([
-                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FAF9F5")),
-                        ("BOX", (0, 0), (-1, -1), 0.55, rule),
-                        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                        ("TOPPADDING", (0, 0), (-1, -1), 5),
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-                    ])
-                )
-                story.append(inj_tbl)
+                story.append(Paragraph("<font size='7.4' color='#1C4E41'><b>INJECTIONS &amp; PROCEDURAL DOSES</b></font>", body_style))
+                for inj_line in inj_lines:
+                    story.append(Paragraph(inj_line, body_style))
 
             if rx.investigations:
                 story.append(Spacer(1, 5))
@@ -1647,39 +1635,14 @@ class ReportService:
                     story.append(meal_tbl)
                 if avoid_all:
                     story.append(Spacer(1, 4))
-                    avoid_tbl = Table(
-                        [[Paragraph(f"<font size='7.4' color='#B42318'><b>AVOID DURING RECOVERY</b></font><br/>{', '.join(self._esc(x) for x in avoid_all)}", body_style)]],
-                        colWidths=[content_w],
-                    )
-                    avoid_tbl.setStyle(
-                        TableStyle([
-                            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FEF3F2")),
-                            ("BOX", (0, 0), (-1, -1), 0.55, colors.HexColor("#FECDCA")),
-                            ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                            ("TOPPADDING", (0, 0), (-1, -1), 4),
-                            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                        ])
-                    )
-                    story.append(avoid_tbl)
+                    story.append(Paragraph("<font size='7.4' color='#B42318'><b>AVOID DURING RECOVERY</b></font>", body_style))
+                    for item in avoid_all:
+                        story.append(Paragraph(self._esc(item), body_style))
                 if dp.hydration_advice:
                     story.append(Spacer(1, 4))
-                    hyd_tbl = Table(
-                        [[Paragraph(f"<b>Hydration &amp; Dietary Guidance:</b> {self._esc(dp.hydration_advice)}", body_style)]],
-                        colWidths=[content_w],
-                    )
-                    hyd_tbl.setStyle(
-                        TableStyle([
-                            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F4F9F7")),
-                            ("BOX", (0, 0), (-1, -1), 0.55, colors.HexColor("#CDE0D8")),
-                            ("LINEBEFORE", (0, 0), (0, -1), 3.0, pine),
-                            ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                            ("TOPPADDING", (0, 0), (-1, -1), 4),
-                            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                        ])
-                    )
-                    story.append(hyd_tbl)
+                    # Paragraphs can split across pages; a single-cell Table cannot.
+                    story.append(Paragraph("<b>Hydration &amp; Dietary Guidance:</b>", body_style))
+                    story.append(Paragraph(self._esc(dp.hydration_advice), body_style))
 
         # 8. Care Plan, Exercise, Sleep & Red Flags
         if context.include_care and context.care_instructions:
@@ -1718,22 +1681,9 @@ class ReportService:
             all_warnings = list(dict.fromkeys([*(ci.warning_signs or []), *(ci.when_to_seek_help or [])]))
             if all_warnings:
                 story.append(Spacer(1, 4))
-                warn_lines = "<br/>".join(f"! {self._esc(ws)}" for ws in all_warnings)
-                warn_tbl = Table(
-                    [[Paragraph(f"<font size='7.8' color='#B54708'><b>WHEN TO SEEK IMMEDIATE MEDICAL ATTENTION</b></font><br/>{warn_lines}", body_style)]],
-                    colWidths=[content_w],
-                )
-                warn_tbl.setStyle(
-                    TableStyle([
-                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFFAEB")),
-                        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#FEDF89")),
-                        ("LINEBEFORE", (0, 0), (0, -1), 3.0, colors.HexColor("#B54708")),
-                        ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                        ("TOPPADDING", (0, 0), (-1, -1), 5),
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-                    ])
-                )
-                story.append(warn_tbl)
+                story.append(Paragraph("<font size='7.8' color='#B54708'><b>WHEN TO SEEK IMMEDIATE MEDICAL ATTENTION</b></font>", body_style))
+                for warning in all_warnings:
+                    story.append(Paragraph(f"! {self._esc(warning)}", body_style))
 
         # 8. Footer Authorization & Verification Card
         story.append(Spacer(1, 12))

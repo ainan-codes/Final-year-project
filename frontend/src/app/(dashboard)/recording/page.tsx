@@ -784,7 +784,7 @@ export default function RecordingPage() {
   };
 
   const handleExtractNotes = async () => {
-    if (!selectedPatient) return;
+    if (!selectedPatient || isExtracting || isGeneratingReport) return;
     const trimmed = transcriptText.trim();
     if (trimmed.length < 10) {
       setErrorMessage("Enter or transcribe at least a short consultation note before extracting.");
@@ -811,7 +811,7 @@ export default function RecordingPage() {
   };
 
   const handleGenerateReport = async () => {
-    if (!selectedPatient) return;
+    if (!selectedPatient || isExtracting || isGeneratingReport) return;
     setErrorMessage(null);
     setIsGeneratingReport(true);
     try {
@@ -821,20 +821,16 @@ export default function RecordingPage() {
       let currentExtraction = extraction;
 
       if (trimmed.length >= 10 && (!currentExtraction || lastExtractedTranscriptRef.current !== trimmed)) {
-        try {
-          const extracted = await extractionApi.extractVisit(currentVisitId, {
-            transcript: trimmed,
-            language,
-          });
-          currentExtraction = extracted;
-          setExtraction(extracted);
-          lastExtractedTranscriptRef.current = trimmed;
-          if (!activeDiagnosis && extracted.diagnosis) {
-            activeDiagnosis = extracted.diagnosis;
-            setEditableDiagnosis(extracted.diagnosis);
-          }
-        } catch {
-          // continue generating report with visit data
+        const extracted = await extractionApi.extractVisit(currentVisitId, {
+          transcript: trimmed,
+          language,
+        });
+        currentExtraction = extracted;
+        setExtraction(extracted);
+        lastExtractedTranscriptRef.current = trimmed;
+        if (!activeDiagnosis && extracted.diagnosis) {
+          activeDiagnosis = extracted.diagnosis;
+          setEditableDiagnosis(extracted.diagnosis);
         }
       }
 
@@ -1285,7 +1281,7 @@ export default function RecordingPage() {
                   variant="default"
                   size="sm"
                   onClick={handleExtractNotes}
-                  disabled={isExtracting || transcriptText.trim().length < 10}
+                  disabled={isExtracting || isGeneratingReport || transcriptText.trim().length < 10}
                   className="font-semibold shrink-0"
                 >
                   {isExtracting ? (
@@ -1537,7 +1533,7 @@ export default function RecordingPage() {
                     type="button"
                     variant="default"
                     onClick={handleGenerateReport}
-                    disabled={isGeneratingReport}
+                    disabled={isExtracting || isGeneratingReport}
                     className="font-semibold"
                   >
                     {isGeneratingReport ? (

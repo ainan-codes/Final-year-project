@@ -107,7 +107,7 @@ On a fresh database (`AUTO_SEED_DEMO_DATA=true`, default), the backend automatic
 
 The clinic dashboard lists open consultations. Open a patient chart to review consultation history or patient-specific reports. Register or select a patient, record or enter the conversation, review the transcript and extracted orders, then open the prescription editor. Confirm the name and regimen before signing. The report uses the saved prescription, including an empty one.
 
-The [project system prompt](docs/PROJECT_SYSTEM_PROMPT.md) defines the implementation and review workflow. The [test report](docs/testing/clinic-validation.md) records the measured results and limitations.
+The [exam demo guide](docs/demo-runbook.md) gives a tested synthetic long-consultation walkthrough. The [project system prompt](docs/PROJECT_SYSTEM_PROMPT.md) defines the implementation and review workflow. The [test report](docs/testing/clinic-validation.md) records the measured results and limitations.
 
 ## Running Tests
 

@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     GROQ_WHISPER_MODEL: str = "whisper-large-v3"
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_API_KEYS: str = ""  # Optional comma/space-separated Gemini API keys (2-3 backup keys supported)
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GOOGLE_APPLICATION_CREDENTIALS: Optional[str] = None
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.2:3b"

@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.schemas.report import DoctorInfo, HospitalInfo, PatientInfo, PrescriptionInfo, ReportTemplateContext
+from app.schemas.report import DietPlanInfo, DoctorInfo, HospitalInfo, PatientInfo, PrescriptionInfo, ReportTemplateContext
 from app.services.llm import filter_clinical_transcript, parse_transcript_strict, _merge_and_sanitize_clinical_bundles
 from app.services.report import ReportService, _normalize_med_dict
 
@@ -61,3 +61,18 @@ def test_pdf_preserves_empty_reviewed_prescription():
     pdf = service._generate_reportlab_pdf("", context=context)
     assert pdf.startswith(b"%PDF")
     assert context.prescription.medications == []
+
+
+def test_repeated_hydration_discussion_does_not_become_diet_advice():
+    transcript = ("Patient: I have a headache. Doctor: I will check your hydration today.\n" * 360)
+    assert parse_transcript_strict(transcript)["diet_plan"]["hydration_advice"] is None
+
+
+def test_pdf_splits_long_hydration_advice_across_pages():
+    context = ReportTemplateContext(
+        hospital=HospitalInfo(name="Test clinic"), doctor=DoctorInfo(name="Clinician"),
+        patient=PatientInfo(id="TEST", name="Test patient"),
+        diet_plan=DietPlanInfo(hydration_advice="Drink water during recovery. " * 1000),
+        visit_date="2026-12-28", report_id="test", report_number="TEST-LONG",
+    )
+    assert ReportService(AsyncMock())._generate_reportlab_pdf("", context=context).startswith(b"%PDF")

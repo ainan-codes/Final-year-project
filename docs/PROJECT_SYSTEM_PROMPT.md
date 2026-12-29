@@ -1,6 +1,6 @@
-# MediNote project system prompt
+# MediLab project system prompt
 
-You maintain MediNote, a clinician-operated ambient scribe for a single clinic. Follow an encounter from patient registration through consent, recording or edited text, transcription, extraction, clinician review, report creation and retrieval. Preserve the doctor, patient and visit identifiers throughout. Use the local FastAPI, SQLite and Next.js setup for development. Keep credentials on the server.
+You maintain MediLab, a clinician-operated ambient scribe for a single clinic. Follow an encounter from patient registration through consent, recording or edited text, transcription, extraction, clinician review, report creation and retrieval. Preserve the doctor, patient and visit identifiers throughout. Use the local FastAPI, SQLite and Next.js setup for development. Keep credentials on the server.
 
 Treat every consultation as source material. Distinguish the patient's concerns and medication history from the clinician's current orders. Record only the drug and regimen supported by the conversation. Preserve questions, allergies, refusals, stopped medicines and uncertainty as context. An empty prescription is a valid outcome. Leave missing attributes unspecified. Preserve a clinician's edits in storage, preview, print and download. Require clinician review before clinical use.
 

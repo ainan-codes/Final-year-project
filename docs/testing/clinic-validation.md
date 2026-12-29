@@ -1,4 +1,4 @@
-# MediNote Clinic Validation Report
+# MediLab Clinic Validation Report
 
 Measured verification results after applying the clinician-reviewed workflow changes defined in [`docs/PROJECT_SYSTEM_PROMPT.md`](../PROJECT_SYSTEM_PROMPT.md).
 
@@ -98,3 +98,13 @@ All **3 / 404** backend failures are in real-audio local Whisper tests using `ti
 - Playwright Chromium navigation and consultation suite passed **15/15** against the local production build. This includes desktop navigation, mobile menu, old analytics redirect, patient selection, and visible recording controls after selection.
 - After the final Home wording cleanup, the production build passed again, the navigation subset passed **3/3**, and local web `/` and API `/health` returned HTTP **200**.
 - The earlier full-suite audio transcription and multilingual browser failures remain open. These UI checks do not establish clinical accuracy or a flawless end-to-end audio workflow.
+
+## Exam demo validation, 2026-12-29
+
+- **Local services:** Next.js on `http://127.0.0.1:3000`, FastAPI on `http://127.0.0.1:8000`.
+- **Live provider checks:** Five distinct supplied Groq keys were checked against `/models`: four returned HTTP 200, one returned HTTP 401 and was removed from the ignored local configuration. One supplied Gemini key returned HTTP 200. The configured Gemini model was switched to an available model after the former model returned HTTP 404. A synthetic extraction with an intentionally invalid Groq key successfully fell back to Gemini. No keys are stored in Git.
+- **Long text:** A synthetic 7,249-word consultation was split into nine clinical chunks. The deterministic extraction completed in 2.22 seconds and a prior live Groq/Gemini extraction completed in 22.02 seconds. Both returned only active clinician orders, Cetirizine and Dolo; historical Aspirin and discontinued Paracetamol were excluded. Provider latency and quotas vary.
+- **Browser workflow:** Chromium Playwright long-consultation test passed **1/1** in 45.2 seconds. It pasted the same synthetic conversation, checked the two named medicines and the stopped drug, generated a report, signed it, then verified the stored report through its QR destination.
+- **Audio:** A focused Chromium multilingual audio upload, extraction, report signing, and QR workflow passed **1/1** after the extraction/report race fix. Live Groq transcription recognized synthetic English Paracetamol audio and Hinglish Dolo audio; the latter was returned in Devanagari and then grounded to Dolo by the strict parser. These are individual fixtures, not a speech accuracy benchmark.
+- **Backend:** Focused extraction, report, prescription grounding, and save-concurrency suite passed **56/56** in 42.83 seconds. The report regression includes a 25 KB diet guidance field, which now splits across PDF pages. Frontend `npm run type-check` passed with zero errors. The previous full backend and UI suite counts above are historical and were not repeated after these changes.
+- **Accuracy scope:** The 16 synthetic medication decision cases in `test_grounded_prescriptions.py` remain 16/16. The browser long consultation is one additional synthetic case with two expected active drug names. There is no measured real-world clinical accuracy percentage. A clinician must verify the transcript, prescription, and final report before use.

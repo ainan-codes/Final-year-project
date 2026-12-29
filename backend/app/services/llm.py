@@ -1214,6 +1214,7 @@ def parse_transcript_strict(transcript: str) -> dict[str, Any]:
     # 7. Diet & Care (ONLY explicitly spoken clauses)
     foods_to_avoid: list[str] = []
     hydration_advice: Optional[str] = None
+    hydration_seen: set[str] = set()
     diet_notes_list: list[str] = []
     lifestyle: list[str] = []
     warning_signs: list[str] = []
@@ -1225,7 +1226,14 @@ def parse_transcript_strict(transcript: str) -> dict[str, Any]:
         elif re.search(r"\b(diet|light\s*food|khichdi|soup|fruits?|vegetables?|kanji)\b|हल्का\s*भोजन|खिचड़ी|കഞ്ഞി|ലഘു\s*ഭക്ഷണം", cl_l):
             diet_notes_list.append(cl)
         if re.search(r"(?:\b(?:water|fluids?|ors|hydrate|hydration|paani|vellam|chooduvellam)\b|गर्म\s*पानी|खूब\s*पानी|तरल|വെള്ളം|ചൂടുവെള്ളം|തിളപ്പിച്ചാറിയ)", cl_l):
-            hydration_advice = cl if not hydration_advice else f"{hydration_advice}; {cl}"
+            if re.match(r"^(?:doctor|dr)\s*:", cl, re.I) and re.search(
+                r"\b(?:drink|take|increase|keep\s+hydrated|stay\s+hydrated|have\s+(?:more\s+)?(?:water|fluids)|paani\s+piyo|paani\s+pijiye)\b",
+                cl_l,
+            ):
+                advice = re.sub(r"^(?:doctor|dr)\s*:\s*", "", cl, flags=re.I).strip()
+                if advice.casefold() not in hydration_seen:
+                    hydration_seen.add(advice.casefold())
+                    hydration_advice = advice if not hydration_advice else f"{hydration_advice}; {advice}"
         if re.search(r"(?:\b(?:rest|sleep|steam|gargle|bed\s*rest|aaram|vishramam)\b|आराम|भाप|गरारे|വിശ്രമം|ആവി)", cl_l):
             lifestyle.append(cl)
         if re.search(r"\b(if\s+fever\s+(?:rises|persists|high)|emergency|hospital|worse|shortness\s*of\s*breath|warning)\b|सांस\s*फूले|तेज\s*बुखार\s*रहे|ശ്വാസമുട്ടൽ|ആശുപത്രി", cl_l):
@@ -1350,16 +1358,13 @@ _PREFERRED_OLLAMA_MODELS: tuple[str, ...] = (
     "mistral",
 )
 _DEFAULT_GEMINI_MODEL_CHAIN: tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
     "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-1.5-flash",
 )
 _DEFAULT_GROQ_MODEL_CHAIN: tuple[str, ...] = (
     "openai/gpt-oss-120b",
-    "qwen/qwen3.8-27b",
     "openai/gpt-oss-20b",
-    "llama-3.3-70b-versatile",
-    "llama-3.1-8b-instant",
 )
 
 
@@ -1847,10 +1852,6 @@ class LLMService:
         candidates = self._candidate_models()
         if not candidates:
             return None
-        if preferred_offset and len(candidates) > 1:
-            shift = preferred_offset % len(candidates)
-            candidates = candidates[shift:] + candidates[:shift]
-
         async with httpx.AsyncClient(timeout=35.0) as client:
             for api_key in keys:
                 headers = {
@@ -1901,7 +1902,9 @@ class LLMService:
                             _UNAVAILABLE_GROQ_MODELS.add(cand_model)
                             logger.info("Groq model %s unavailable on this key; trying next fallback", cand_model)
                         else:
-                            logger.warning("Groq model %s failed (HTTP %s: %s); rotating", cand_model, resp.status_code, err_txt)
+                            logger.warning("Groq model %s failed (HTTP %s); rotating", cand_model, resp.status_code)
+                            if resp.status_code in {429, 500, 502, 503}:
+                                break
                     except Exception as exc:
                         logger.warning("Groq model %s request failed (%s); rotating/falling back", cand_model, exc)
         return None
@@ -2338,7 +2341,9 @@ class HybridClinicalLLMService:
         ollama_broken = False
 
         groq_svc = LLMService() if settings.groq_api_keys_list else None
+        groq_broken = False
         gemini_svc = GeminiLLMService() if settings.gemini_api_keys_list else None
+        gemini_broken = False
 
         chunk_bundles: list[dict[str, Any]] = []
         total_chunks = len(chunks)
@@ -2365,19 +2370,21 @@ class HybridClinicalLLMService:
                             break
                         ollama_broken = True
 
-                elif provider == "groq" and groq_svc is not None:
+                elif provider == "groq" and groq_svc is not None and not groq_broken:
                     data = await groq_svc._try_bundle_chunk(prompt, chunk_index=idx)
                     if isinstance(data, dict):
                         self.last_provider_used = f"groq-{groq_svc.model}"
                         extracted = data
                         break
+                    groq_broken = True
 
-                elif provider == "gemini" and gemini_svc is not None:
+                elif provider == "gemini" and gemini_svc is not None and not gemini_broken:
                     data = await gemini_svc._try_bundle_chunk(prompt, chunk_index=idx)
                     if isinstance(data, dict):
                         self.last_provider_used = f"gemini-{gemini_svc.model}"
                         extracted = data
                         break
+                    gemini_broken = True
 
                 elif provider == "deterministic":
                     self.last_provider_used = "deterministic_clinical_parser"

@@ -164,7 +164,7 @@ test.describe("Multilingual Audio, Dummy Files & Mid-Stream Switching", () => {
 
     await fileInput.setInputFiles(path.join(AUDIO_DIR, "hinglish_mix_rx.wav"));
     // Both Paracetamol (first clip) AND Dolo (second clip) must coexist!
-    await expect(page.locator("textarea").first()).toHaveValue(/paracetamol[\s\S]*dolo/i, {
+    await expect(page.locator("textarea").first()).toHaveValue(/paracetamol[\s\S]*(?:dolo|डोलो)/i, {
       timeout: 75000,
     });
 
@@ -176,12 +176,14 @@ test.describe("Multilingual Audio, Dummy Files & Mid-Stream Switching", () => {
 
     // Extract structured notes -> verify Paracetamol & Dolo both appear
     await page.getByRole("button", { name: /Extract Note & Rx/i }).click();
+    await expect(page.getByText(/Extracted from Visit/i)).toBeVisible({ timeout: 60000 });
+    await expect(page.getByText(/Extracted Medications \(2\)/i)).toBeVisible({ timeout: 15000 });
     await expect(page.getByText(/Paracetamol/i).first()).toBeVisible({ timeout: 25000 });
     await expect(page.getByText(/Dolo/i).first()).toBeVisible({ timeout: 25000 });
 
     // Generate report -> edit/save -> sign -> verify QR gateway
     await page.getByRole("button", { name: /Generate Report & Open Rx Editor/i }).click();
-    await page.waitForURL(/\/reports\//, { timeout: 15000 });
+    await page.waitForURL(/\/reports\//, { timeout: 45000 });
     await page.locator("iframe#prescription-preview-iframe").waitFor({ timeout: 15000 });
     const reportNumber = ((await page.locator("h1").first().textContent()) || "").trim();
     expect(reportNumber).toMatch(/^RPT-/);
@@ -190,7 +192,7 @@ test.describe("Multilingual Audio, Dummy Files & Mid-Stream Switching", () => {
     await expect(page.getByText(/signed/i).first()).toBeVisible({ timeout: 10000 });
 
     await page.goto(`/verify/${encodeURIComponent(reportNumber)}`);
-    await expect(page.getByText(/Verified Authentic Record/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Stored Report Verified/i)).toBeVisible({ timeout: 10000 });
   });
 
   test("uploading non-medical chatter yields zero extracted medications and OGG/WebM decode cleanly", async ({

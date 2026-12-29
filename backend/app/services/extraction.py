@@ -5,12 +5,15 @@ ONLY documents complaints, vitals, diagnoses, tests, and medications explicitly
 spoken during the consultation — NEVER invents or suggests unmentioned drugs.
 """
 
+import asyncio
 from typing import Any, Optional, Type, TypeVar
 from unittest.mock import NonCallableMock
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.care_instructions import CareInstructions
@@ -43,6 +46,15 @@ from app.services.llm import (
 )
 
 T = TypeVar("T", bound=BaseModel)
+_VISIT_SAVE_LOCKS: WeakValueDictionary[UUID, asyncio.Lock] = WeakValueDictionary()
+
+
+def _visit_save_lock(visit_id: UUID) -> asyncio.Lock:
+    lock = _VISIT_SAVE_LOCKS.get(visit_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _VISIT_SAVE_LOCKS[visit_id] = lock
+    return lock
 
 
 def _coerce_extracted_model(raw: Any, model_cls: Type[T]) -> Optional[T]:
@@ -398,6 +410,29 @@ class ExtractionService:
         return VitalsExtracted.model_validate(parsed.get("vitals", {})), 0.85
 
     async def save_extraction_to_visit(
+        self,
+        visit_id: UUID,
+        extraction: ExtractionResponse,
+        override_vitals: Optional[dict] = None,
+        override_diagnosis: Optional[str] = None,
+        override_notes: Optional[str] = None,
+    ) -> bool:
+        """Serialize writes for one visit and retry a cross-worker insert conflict once."""
+        if not self.db:
+            return False
+        async with _visit_save_lock(visit_id):
+            for attempt in range(2):
+                try:
+                    return await self._save_extraction_to_visit_unlocked(
+                        visit_id, extraction, override_vitals, override_diagnosis, override_notes
+                    )
+                except IntegrityError:
+                    await self.db.rollback()
+                    if attempt:
+                        raise
+        return False
+
+    async def _save_extraction_to_visit_unlocked(
         self,
         visit_id: UUID,
         extraction: ExtractionResponse,
