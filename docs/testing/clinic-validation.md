@@ -158,3 +158,11 @@ All **3 / 404** backend failures are in real-audio local Whisper tests using `ti
 - The focused backend Whisper suite passed **15/15**, including a new mocked Groq-to-Sarvam live commit regression. The production frontend build passed, and a Chromium localhost check passed **1/1**, including the visible Saaras v4 upload option.
 - The live preview still uses local faster-whisper. Sarvam handles committed audio segments and uploaded clips, with the provider's short-clip limit. The clinical relevance filter is deterministic text logic; clinical extraction primarily uses Groq `openai/gpt-oss-120b`, then Gemini and local fallbacks according to the configured order. It does not use Sarvam for clinical filtering.
 
+## Final demo readiness audit
+
+- Both localhost services were listening on ports 3000 and 8000. The engine-status API reported Groq Whisper, Sarvam Saaras v4, cached local Whisper tiny/base/small, Groq clinical extraction with four keys, Gemini with one key, and deterministic clinical parsing. Deepgram has no key and Ollama was not detected.
+- Live provider probes returned nonempty text from Groq Whisper on a synthetic audio fixture and a structured clinical bundle from Gemini. The earlier Sarvam live call and simulated Groq-to-Sarvam fallback passed.
+- Five Chromium end-to-end demo checks passed. They cover a 7,000+ word synthetic conversation, active versus stopped medicines, report signing and QR verification, language/microphone switching, audio uploads, nonmedical chatter filtering, and model visibility.
+- With both cloud speech services deliberately failed, the local `faster-whisper-small` final pass produced text on an English fixture. A short Telugu fixture reached the same offline engine but returned empty text. Offline recognition therefore cannot be presented as reliable for every language or recording; review the transcript before using it.
+- The consultation UI now displays the engine reported by each received transcript segment, so a cloud-to-Sarvam or local switch is visible during the demo.
+

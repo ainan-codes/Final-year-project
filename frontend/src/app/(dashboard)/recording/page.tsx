@@ -165,6 +165,7 @@ export default function RecordingPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [switchNotice, setSwitchNotice] = useState<string | null>(null);
   const [detectedLanguages, setDetectedLanguages] = useState<string[]>([]);
+  const [activeTranscriptionEngine, setActiveTranscriptionEngine] = useState<string | null>(null);
   const [languageHistory, setLanguageHistory] = useState<string[]>([]);
   const [showFilteredNoise, setShowFilteredNoise] = useState(false);
   const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
@@ -419,6 +420,7 @@ export default function RecordingPage() {
     if (!selectedPatient) return;
     isStoppingRef.current = false;
     setErrorMessage(null);
+    setActiveTranscriptionEngine(null);
     setSwitchNotice(null);
     pausedRef.current = false;
     transcriptEditedByUserRef.current = false;
@@ -506,6 +508,9 @@ export default function RecordingPage() {
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === "transcript" || msg.type === "completed") {
+            if (typeof msg.engine === "string" && msg.engine) {
+              setActiveTranscriptionEngine(msg.engine);
+            }
             const nextText = (msg.full_text || msg.text || "").trim();
             if (nextText) {
               const merged = mergeWsTranscript(nextText);
@@ -1259,6 +1264,11 @@ export default function RecordingPage() {
               <p className="text-xs text-muted-foreground" role="status">
                 Live mic: {engineStatus ? `${engineStatus.live_preview_model || `faster-whisper-${engineStatus.stt_stream_model || "tiny"}`} preview, then ${engineStatus.live_final_model || engineStatus.stt_engine} final${engineStatus.deepgram_configured ? "; Deepgram backup ready" : ""}` : engineStatusError ? "speech service unavailable; start the backend on port 8000" : "checking speech service..."}. The model menu above applies to uploaded recordings.
               </p>
+              {activeTranscriptionEngine && (
+                <p className="text-xs text-muted-foreground" role="status">
+                  Latest transcript segment: {activeTranscriptionEngine}
+                </p>
+              )}
 
               <p className="text-xs text-muted-foreground">
                 Long recordings upload in the background. Keep this tab open to see progress and review the transcript when it finishes.
