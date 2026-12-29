@@ -1800,7 +1800,7 @@ class SarvamSpeechService:
         async with httpx.AsyncClient(timeout=90.0) as client:
             response = await client.post(
                 self.URL, headers={"api-subscription-key": settings.SARVAM_API_KEY},
-                data={"model": "saaras:v4", "mode": "transcribe", "language_code": code},
+                data={"model": settings.SARVAM_MODEL, "mode": "transcribe", "language_code": code},
                 files={"file": ("recording.wav", audio_data, "audio/wav")},
             )
             response.raise_for_status()

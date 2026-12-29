@@ -1209,7 +1209,7 @@ export default function RecordingPage() {
                       <SelectValue placeholder="Audio quality" />
                     </SelectTrigger>
                     <SelectContent>
-                      {engineStatus?.sarvam_configured && <SelectItem value="sarvam" className="text-xs">Sarvam Saarika · clips up to 30 s</SelectItem>}
+                      {engineStatus?.sarvam_configured && <SelectItem value="sarvam" className="text-xs">Sarvam Saaras v4 · clips up to 30 s</SelectItem>}
                       <SelectItem value="large-v3" className="text-xs">
                         {engineStatus?.groq_configured ? "Groq whisper-large-v3 · cloud" : `Whisper large-v3 · local${engineStatus?.cached_models?.includes("large-v3") ? " · ready" : " · download needed"}`}
                       </SelectItem>

@@ -232,3 +232,32 @@ async def test_mid_upload_groq_failure_switches_to_deepgram_without_losing_chunk
 
     assert result.text == "first second third"
     assert groq_calls == 2 and deepgram_calls == 2
+
+
+@pytest.mark.asyncio
+async def test_live_commit_groq_failure_switches_to_sarvam(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "STT_PROVIDER_ORDER", "groq,deepgram,sarvam,local")
+    service = UnifiedSpeechToTextService("hi")
+    monkeypatch.setattr(service, "_has_active_groq", lambda: True)
+
+    async def groq_failure(*args, **kwargs):
+        raise RuntimeError("synthetic Groq outage")
+
+    async def sarvam_transcribe(*args, **kwargs):
+        return TranscriptResult(text="Patient has fever", language="hi", engine="sarvam-saaras-v4")
+
+    async def unexpected_local(*args, **kwargs):
+        raise AssertionError("Sarvam should complete the live commit")
+
+    service.groq_service = SimpleNamespace(transcribe_audio=groq_failure)
+    service.deepgram_service = None
+    service.sarvam_service = SimpleNamespace(transcribe_audio=sarvam_transcribe)
+    service.whisper_service.transcribe_pcm_array = unexpected_local
+
+    result = await service.transcribe_pcm_array(
+        np.full(16000, 0.1, dtype=np.float32), language="hi", is_final=True, streaming=False
+    )
+    assert result.engine == "sarvam-saaras-v4"
+    assert result.text == "Patient has fever"

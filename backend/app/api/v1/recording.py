@@ -179,7 +179,7 @@ async def transcribe_with_sarvam(
             response = await client.post(
                 "https://api.sarvam.ai/speech-to-text",
                 headers={"api-subscription-key": settings.SARVAM_API_KEY},
-                data={"model": "saaras:v4", "mode": "transcribe", "language_code": code},
+                data={"model": settings.SARVAM_MODEL, "mode": "transcribe", "language_code": code},
                 files={"file": (file.filename or "audio.wav", file.file, file.content_type)},
             )
         if response.status_code in {400, 413, 422}:

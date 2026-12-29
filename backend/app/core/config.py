@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     
     # Sarvam AI Real-time STT
     SARVAM_API_KEY: Optional[str] = None
-    SARVAM_MODEL: str = "saarunspeech:latest"
+    SARVAM_MODEL: str = "saaras:v4"
     
     WHISPER_MODEL: str = "large-v3"  # tiny, base, small, medium, large, large-v3 (auto-adapts on low-RAM CPUs)
     WHISPER_AUTO_UPGRADE: bool = True  # Auto-tier between large-v3 (GPU/12GB+ RAM) and small/base on modest CPUs

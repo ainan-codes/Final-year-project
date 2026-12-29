@@ -6,5 +6,6 @@
 4. Check `http://localhost:8000/api/v1/recording/engine-status`. It should show a `live_preview_model`, `live_final_model`, and `offline_ready`. Cloud availability depends on valid keys and network access.
 5. In Consultation, choose a patient, click Record, allow microphone access, and speak continuously for at least 3 seconds. The timer and **Live transcription connected** label should appear. Live preview text is revised after a pause or Stop. The model menu beside Upload recording controls **file uploads only**.
 6. If no words appear, check the browser microphone permission and selected input device, then confirm the backend is listening on port 8000. If the connection drops, the screen shows an error and retains the transcript so far.
+7. Sarvam Saaras v4 is configured as the next cloud speech backup after Groq. Deepgram is not configured. If both cloud services are unavailable, cached local Whisper handles the final pass.
 
 No speech recognizer can guarantee perfect medication names, numbers, or speaker attribution. Review the transcript and clinical draft against the recording before using the report.
