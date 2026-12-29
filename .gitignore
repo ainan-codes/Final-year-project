@@ -129,3 +129,4 @@ medilab_local.db*
 backend/storage/
 storage/
 .env.production.example
+submission-preview/

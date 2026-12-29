@@ -144,7 +144,7 @@ def generate():
         write(p, bf, rf, "MEDINOTE-AI", (120, 188, 720, 45), 33, True, "center")
         write(p, bf, rf, "AI-POWERED CLINICAL AMBIENT SCRIBING", (92, 229, 776, 45), 33, True, "center")
         write(p, bf, rf, "& DIGITAL CONSULTATION PLATFORM", (120, 272, 720, 40), 30, True, "center")
-        write(p, bf, rf, "Under the guidance of\nDr. Daniel Fransis Selvaraj J", (65, 373, 330, 87), 17)
+        write(p, bf, rf, "Under the guidance of\nDr. Daniel Francis Selvaraj J", (65, 373, 330, 87), 17)
         write(p, bf, rf, "Presented by\nMohammed Ainan (2AB23CS043)\nMohammed Samaan (2AB23CS048)\nSinan Manna (2AB23CS051)\nRawahah (2AB23CS063)", (446, 359, 435, 120), 17)
 
         p = document[1]; title(p, bf, rf, "ABSTRACT", 2)
