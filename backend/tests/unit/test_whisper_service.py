@@ -1,6 +1,10 @@
 """Unit tests for Open-Source Whisper Speech-to-Text service and device detection."""
 
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
+import app.services.speech_to_text as stt_module
 from app.services.speech_to_text import (
     LANGUAGE_CODES,
     WHISPER_LANGUAGE_MAPPING,
@@ -101,3 +105,43 @@ class TestUnifiedSTTFallbackChain:
         result = await service.transcribe_audio(b"")
         assert result is not None
         assert isinstance(result.text, str)
+
+
+@pytest.mark.parametrize("failure_mode", ["error", "empty"])
+@pytest.mark.asyncio
+async def test_cloud_failure_and_empty_chunk_resume_locally_without_losing_order(monkeypatch, tmp_path, failure_mode):
+    """Completed chunks survive a later provider error, and empty cloud text gets a local retry."""
+    monkeypatch.setattr(stt_module, "GROQ_STT_CHUNK_SECONDS", 1)
+    monkeypatch.setattr(
+        stt_module, "decode_audio_file_to_float32",
+        lambda path: (np.ones(3 * 16000, dtype=np.float32) * 0.1, 3.0),
+    )
+    service = UnifiedSpeechToTextService("en")
+    monkeypatch.setattr(service, "_has_active_groq", lambda: True)
+    monkeypatch.setattr(service, "_detect_spoken_language_hint", lambda audio, lang: "en")
+    cloud_calls = 0
+    local_calls = 0
+
+    async def cloud_transcribe(*args, **kwargs):
+        nonlocal cloud_calls
+        cloud_calls += 1
+        if cloud_calls == 2 and failure_mode == "error":
+            raise RuntimeError("synthetic rate limit")
+        word = "first" if cloud_calls == 1 else ""
+        return TranscriptResult(text=word, language="en", engine="groq-whisper", segments=[])
+
+    async def local_transcribe(*args, **kwargs):
+        nonlocal local_calls
+        local_calls += 1
+        return TranscriptResult(text=("second" if local_calls == 1 else "third"), language="en", engine="faster-whisper-base", segments=[])
+
+    service.groq_service = SimpleNamespace(transcribe_audio=cloud_transcribe)
+    local_target = SimpleNamespace(transcribe_pcm_array=local_transcribe, device="cpu")
+    path = tmp_path / "synthetic.wav"
+    path.write_bytes(b"audio-placeholder")
+    result = await service._transcribe_audio_file_groq_chunked(path, local_target, language="en")
+
+    assert result is not None
+    assert result.text == "first second third"
+    assert result.duration_seconds == 3.0
+    assert cloud_calls == 2 and local_calls == 2

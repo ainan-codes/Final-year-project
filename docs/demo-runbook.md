@@ -8,4 +8,6 @@ The local app is available at `http://127.0.0.1:3000`; the API health check is `
 4. Click **Generate Report & Open Rx Editor**. Review the prescription, sign the report, and open its QR verification destination. The verification page confirms the stored signed PDF without revealing patient details.
 5. For audio, upload a synthetic audio clip, wait for transcription, review its words, then extract and review again. The live cloud route requires provider quota and internet; the configured local route can be used when cloud calls are unavailable.
 
+During a long audio upload, a cloud transcription error or empty result switches that chunk and the remaining chunks to local Whisper while keeping earlier text. Keep the laptop running during an active recording: a backend process restart is different from an API rate limit and can interrupt the live session.
+
 The report and [system prompt](PROJECT_SYSTEM_PROMPT.md) describe the clinician review rule. The [validation report](testing/clinic-validation.md) lists measured test results and known limits. Do not use the demo as evidence of clinical accuracy with real patients.

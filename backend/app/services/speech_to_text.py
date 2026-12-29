@@ -1577,6 +1577,7 @@ class OpenSourceWhisperService:
 
 
 _UNAVAILABLE_GROQ_STT_KEYS: set[str] = set()
+GROQ_STT_CHUNK_SECONDS = 480
 _CLOUD_MODEL_ALIASES = {"large-v3-turbo", "whisper-large-v3-turbo", "turbo", "cloud"}
 
 
@@ -2085,7 +2086,7 @@ class UnifiedSpeechToTextService:
             None, self._detect_spoken_language_hint, audio_f32, language or self.language
         )
         # 480s (~15MB WAV) per chunk stays safely under Groq's 25MB limit across 1h+ consultations
-        chunk_samples = 480 * 16000
+        chunk_samples = GROQ_STT_CHUNK_SECONDS * 16000
         all_segments: list[dict[str, Any]] = []
         text_parts: list[str] = []
         detected_langs: list[str] = []
@@ -2096,6 +2097,7 @@ class UnifiedSpeechToTextService:
             if requested_model in {"large-v3", "large-v3-turbo", "whisper-large-v3-turbo", "turbo"}
             else None
         )
+        groq_failed_for_upload = False
 
         for start_idx in range(0, total_samples, chunk_samples):
             end_idx = min(total_samples, start_idx + chunk_samples)
@@ -2110,23 +2112,27 @@ class UnifiedSpeechToTextService:
 
             denoised = _denoise_audio_float32(chunk_raw)
             res: Optional[TranscriptResult] = None
-            if self._has_active_groq():
+            if not groq_failed_for_upload and self._has_active_groq():
                 chunk_pcm16 = (np.clip(denoised, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
                 chunk_wav = pcm16_to_wav_bytes(chunk_pcm16, sample_rate=16000, channels=1)
                 try:
                     res = await self.groq_service.transcribe_audio(
                         chunk_wav, eff_lang, model_size=groq_model
                     )
-                    engines_used.append(res.engine)
+                    if res.text.strip():
+                        engines_used.append(res.engine)
                 except Exception as exc:
                     logger.warning(
                         "Cloud Groq Whisper chunk failed at %.1fs, falling back to local Whisper: %s",
                         chunk_offset_sec,
                         exc,
                     )
+                    groq_failed_for_upload = True
                     res = None
 
-            if res is None:
+            if res is None or not res.text.strip():
+                if res is not None:
+                    groq_failed_for_upload = True
                 res = await local_target.transcribe_pcm_array(
                     denoised,
                     language=eff_lang,

@@ -118,3 +118,10 @@ All **3 / 404** backend failures are in real-audio local Whisper tests using `ti
 - These tests use synthetic audio and transcriptions. They show that the supplied fixtures work on this machine; they do not establish performance on real patients, accents, microphones, or background noise.
 - **Full browser suite:** `npx playwright test --project=chromium --reporter=line` passed **50/50** in **2.7 minutes** against the local production web server and restarted API. This supersedes the earlier 45/46 Chromium result above. It includes authentication, navigation, patients, recording controls, multilingual uploads, long consultation extraction, report signing, and QR verification.
 - Frontend `npm run type-check` and `npm run lint` also passed after the follow-up, with zero TypeScript errors and zero lint warnings or errors.
+
+## Provider interruption follow-up, 2026-12-29
+
+- Local configuration contains four Groq keys and one Gemini key. Speech order is Groq then local Whisper, and extraction order is Groq, Gemini, optional Ollama, then the strict deterministic parser. Additional distinct keys can be added to the ignored `backend/.env` without changing code.
+- A synthetic three-chunk audio test now covers both a Groq error on chunk two and an empty Groq transcript on chunk two. In both cases, earlier text remains in order, the failed and remaining chunks use local Whisper, and the result contains all three expected chunks. Both cases passed **2/2**.
+- The focused Whisper and recording API suite passed **32/32** in **65.91 seconds** after the per-upload retry optimization. The previous **415/415** full backend suite and **50/50** Chromium suite predate this small follow-up.
+- This behavior covers provider failure during a running upload. It does not make an active live recording durable across a backend process or machine restart.
