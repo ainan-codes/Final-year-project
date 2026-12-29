@@ -50,6 +50,22 @@ def test_provider_cannot_add_or_change_an_order():
     assert not _normalize_med_dict(med)["slot_morning"]
 
 
+def test_repeated_translated_order_does_not_create_incomplete_duplicate():
+    transcript = (
+        "Doctor: Prescribe tablet Paracetamol 500 mg twice daily after food for 5 days. "
+        "Doctor: Tablet Paracetamol twice daily."
+    )
+    meds = parse_transcript_strict(transcript)["prescription"]["medications"]
+    assert len(meds) == 1
+    assert meds[0]["name"] == "Paracetamol" and meds[0]["dosage"] == "500 mg"
+
+
+def test_stopped_drug_can_be_ordered_again_later():
+    transcript = "Doctor: Take Paracetamol 500 mg. Doctor: Stop Paracetamol. Doctor: Take Paracetamol 650 mg."
+    meds = parse_transcript_strict(transcript)["prescription"]["medications"]
+    assert [(m["name"], m["dosage"]) for m in meds] == [("Paracetamol", "650 mg")]
+
+
 def test_pdf_preserves_empty_reviewed_prescription():
     context = ReportTemplateContext(
         hospital=HospitalInfo(name="Test clinic"), doctor=DoctorInfo(name="Clinician"),

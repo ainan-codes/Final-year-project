@@ -1049,10 +1049,16 @@ def parse_transcript_strict(transcript: str) -> dict[str, Any]:
         if re.match(r"^(patient|pt)\s*:", cl_lower):
             continue
         if re.search(r"\b(?:stop|discontinue|hold|avoid|cancel|do not take|don't take)\b", cl_lower):
+            stopped_names = {
+                m["name"].casefold()
+                for m in [*medications, *injections]
+                if re.search(rf"(?<!\w){re.escape(m['name'])}(?!\w)", cl, re.I)
+            }
             for collection in (medications, injections):
                 collection[:] = [m for m in collection if not re.search(
                     rf"(?<!\w){re.escape(m['name'])}(?!\w)", cl, re.I
                 )]
+            seen_meds = {key for key in seen_meds if key.split("|", 1)[0] not in stopped_names}
             continue
         if "?" in cl or re.search(r"\bif\b.*\b(?:take|start|consider)\b", cl_lower) or re.search(
             r"\b(?:allerg\w*|reaction|side effects?|not|never|don't|no longer|stopped|used to|previously|"
@@ -1146,6 +1152,14 @@ def parse_transcript_strict(transcript: str) -> dict[str, Any]:
             key = f"{med_name.lower()}|{dose_norm}"
             if key in seen_meds or med_name.lower() in clause_matched_names:
                 continue
+            if med_type != "injection":
+                prior = next((m for m in medications if m["name"].casefold() == med_name.casefold()), None)
+                if prior is not None:
+                    prior_dose = re.sub(r"\s+", "", str(prior.get("dosage") or "").lower())
+                    if not dose_norm or prior_dose == dose_norm:
+                        continue
+                    if prior_dose == "asprescribed":
+                        medications.remove(prior)
             seen_meds.add(key)
             clause_matched_names.add(med_name.lower())
 

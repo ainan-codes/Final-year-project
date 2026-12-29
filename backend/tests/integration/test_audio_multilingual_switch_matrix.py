@@ -354,7 +354,8 @@ async def test_english_hindi_hinglish_extraction_accuracy_from_real_audio(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Spoken English, Hindi, and Hinglish clinical files extract exact drugs, dosages, timing, and duration."""
-    monkeypatch.setattr(settings, "WHISPER_MODEL", "tiny")
+    # A final clinical transcript uses the base model; tiny is only the live draft tier.
+    monkeypatch.setattr(settings, "WHISPER_MODEL", "base")
 
     # 1. Hinglish neural audio -> Dolo 650, 3 times/day, after food, 3 days
     hinglish_wav = (FIXTURES_DIR / "hinglish_mix_rx.wav").read_bytes()
@@ -445,7 +446,7 @@ async def test_recording_session_midstream_rate_and_format_normalization() -> No
 
 def _setup_sync_ws_client(monkeypatch: pytest.MonkeyPatch):
     """Build an isolated Starlette TestClient with an in-loop SQLite DB for real ASGI WebSocket tests."""
-    monkeypatch.setattr(settings, "WHISPER_MODEL", "tiny")
+    monkeypatch.setattr(settings, "WHISPER_MODEL", "base")
     monkeypatch.setattr(settings, "WHISPER_STREAM_MODEL", "tiny")
 
     sync_engine = create_async_engine(

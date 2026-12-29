@@ -742,9 +742,11 @@ def _build_initial_prompt(
     resolved_lang: Optional[str],
     raw_lang: Optional[str] = None,
 ) -> Optional[str]:
-    """Provide domain vocabulary ONLY for English/Hinglish/Hindi modes to keep multi-script auto-detect unbiased."""
+    """Provide neutral context for single-language modes without biasing mixed-script decoding."""
     raw_norm = (raw_lang or "").strip().lower()
-    if resolved_lang == "en" or raw_norm == "hinglish":
+    if raw_norm == "hinglish":
+        return None
+    if resolved_lang == "en":
         return "Doctor and patient consultation. Transcribe the words that were spoken."
     if resolved_lang == "hi":
         return "डॉक्टर और मरीज़ की बातचीत।"
@@ -1299,6 +1301,16 @@ class OpenSourceWhisperService:
                     if split_res is not None:
                         return split_res
                 detected_langs = _collect_detected_langs(segs, d_lang)
+                # A short consultation can switch languages across pauses even when
+                # the one-shot decoder labels every segment with its first language.
+                # Decode clear turns independently and keep the split result only
+                # when it actually recovers more than one language and the words.
+                if is_auto_mix and is_final and 15.0 <= duration < 45.0 and len(detected_langs) < 2:
+                    split_res = _run_utterance_split(0.42, 1.5, 8)
+                    if split_res is not None:
+                        split_segs, split_primary, split_parts, split_langs = split_res
+                        if len(split_langs) >= 2 and len(" ".join(split_parts)) >= len(" ".join(parts)) * 0.7:
+                            return split_segs, split_primary, split_parts, split_langs
                 primary = detected_langs[0] if detected_langs and effective_decode_lang is None else d_lang
                 return segs, primary, parts, detected_langs
 

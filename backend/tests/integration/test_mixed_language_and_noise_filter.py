@@ -67,7 +67,7 @@ def test_whisper_hallucination_filter(text: str, expected: bool) -> None:
 def test_initial_prompt_omitted_for_auto_mixed_mode() -> None:
     """Auto-detect and regional languages must not receive an English script-bias prompt."""
     assert _build_initial_prompt("en") is not None
-    assert _build_initial_prompt(None, "hinglish") is not None
+    assert _build_initial_prompt(None, "hinglish") is None
     assert _build_initial_prompt("hi") is not None
     assert _build_initial_prompt(None, "auto") is None
     assert _build_initial_prompt("ml") is None
