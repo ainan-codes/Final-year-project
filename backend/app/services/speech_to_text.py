@@ -1941,9 +1941,11 @@ class UnifiedSpeechToTextService:
         groq_ready = self._has_active_groq()
         cloud_primary = groq_ready and provider_order[0] == "groq"
         cloud_model = getattr(settings, "GROQ_WHISPER_MODEL", "whisper-large-v3") or "whisper-large-v3"
-        active_stt_model = "large-v3-turbo" if cloud_primary else self.whisper_service.model_size
+        live_language = (self.language or "").strip().lower()
+        live_cloud_model = "whisper-large-v3-turbo" if live_language in {"", "auto", "hinglish"} else cloud_model
+        active_stt_model = live_cloud_model.removeprefix("whisper-") if cloud_primary else self.whisper_service.model_size
         active_stt_engine = (
-            "groq-whisper-large-v3-turbo"
+            f"groq-{live_cloud_model}"
             if cloud_primary
             else f"faster-whisper-{self.whisper_service.model_size}"
         )
@@ -1953,6 +1955,8 @@ class UnifiedSpeechToTextService:
             "stt_engine": active_stt_engine,
             "stt_model": active_stt_model,
             "stt_stream_model": self.stream_whisper_service.model_size,
+            "live_preview_model": f"faster-whisper-{self.stream_whisper_service.model_size}",
+            "live_final_model": active_stt_engine,
             "stt_provider_order": provider_order,
             "local_model": self.whisper_service.model_size,
             "local_device": self.whisper_service.device,

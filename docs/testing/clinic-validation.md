@@ -143,3 +143,11 @@ All **3 / 404** backend failures are in real-audio local Whisper tests using `ti
 - The supplied presentation template was rebuilt with MediNote-AI content as a 19-page PDF under `Downloads/final year project`. The cover includes Dr. Daniel Fransis Selvaraj J and the four supplied presenter names and roll numbers.
 - The previously measured **415/415 backend** and **50/50 Chromium** full-suite results predate these STT changes. No real patient audio accuracy percentage is available. A clinician must review the transcript and medication orders.
 
+## 30 December 2026: collaborator model display and live status
+
+- Full backend suite under the app's Python 3.12.4 virtual environment passed **422/422** in **956.25 seconds**. This includes the real Hindi fixture that failed in a separate Python 3.13 environment.
+- Production frontend build and TypeScript check passed. A Chromium browser check on localhost passed **1/1** after selecting a patient; it verified the live preview label and the Groq, Whisper base, and Whisper tiny choices.
+- Backend status/failover focused checks passed **5/5**. The restarted `/api/v1/recording/engine-status` reported `faster-whisper-tiny` for live preview, `groq-whisper-large-v3` for the English final path, and cached local `base`, `small`, and `tiny` models on this machine.
+- A Python 3.13 backend run was interrupted after it reported two failures in the mixed-language test file. A rerun through the first failing case gave **30 passed, 1 failed**: a local Whisper `base` Hindi fixture produced mostly Urdu-script text, so the strict parser did not identify the expected fever and cough diagnosis. A local `small` run also missed parts of that fixture. The same real-audio fixture **passed 1/1** under the app's Python 3.12 virtual environment, so results depend on the installed speech stack. The Groq-first live final path and its local backup were verified through focused control-flow tests. Real microphone accuracy still requires labeled recordings.
+- The collaborator gets a separate Git-ignored `backend/.env` with project API credentials and new local app secrets. Deepgram and Sarvam remain unconfigured; they cannot be claimed as live backups until keys are provided and tested.
+

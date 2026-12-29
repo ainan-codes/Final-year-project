@@ -109,6 +109,8 @@ The clinic dashboard lists open consultations. Open a patient chart to review co
 
 The [exam demo guide](docs/demo-runbook.md) gives a tested synthetic long-consultation walkthrough. The [project system prompt](docs/PROJECT_SYSTEM_PROMPT.md) defines the implementation and review workflow. The [test report](docs/testing/clinic-validation.md) records the measured results and limitations.
 
+For a collaborator running a clone on another laptop, follow the [tester setup guide](docs/TESTER_SETUP.md). Share any API credentials privately in their ignored `backend/.env` file.
+
 ## Running Tests
 
 **Backend tests & lint** (inside `backend/` with `.venv` active):

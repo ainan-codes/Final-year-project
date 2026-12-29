@@ -926,6 +926,9 @@ async def test_cloud_large_v3_turbo_status_pcm_commit_normalization_and_extracti
     stt = get_stt_service("auto")
     st = stt.get_status()
     assert st["stt_model"] == "large-v3-turbo"
+    assert st["stt_engine"] == "groq-whisper-large-v3-turbo"
+    assert st["live_preview_model"].startswith("faster-whisper-")
+    assert st["live_final_model"] == st["stt_engine"]
     assert st["device"] == "cloud"
     assert st["local_model"] in {"tiny", "base", "small", "medium", "large-v3"}
 

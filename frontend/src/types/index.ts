@@ -161,6 +161,8 @@ export interface EngineStatus {
   stt_engine: string;
   stt_model: string;
   stt_stream_model?: string;
+  live_preview_model?: string;
+  live_final_model?: string;
   stt_provider_order?: string[];
   local_model?: string;
   local_device?: string;
@@ -172,6 +174,7 @@ export interface EngineStatus {
   groq_configured?: boolean;
   groq_key_count?: number;
   groq_whisper_model?: string | null;
+  deepgram_configured?: boolean;
   gemini_configured?: boolean;
   gemini_key_count?: number;
   gemini_model?: string | null;

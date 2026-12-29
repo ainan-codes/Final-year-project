@@ -171,6 +171,7 @@ export default function RecordingPage() {
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>("default");
 
   const wsRef = useRef<WebSocket | null>(null);
+  const isStoppingRef = useRef(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -216,6 +217,7 @@ export default function RecordingPage() {
     duration,
     language,
     audioLevel,
+    wsConnected,
     setLanguage,
     setStatus,
     incrementDuration,
@@ -233,7 +235,7 @@ export default function RecordingPage() {
     }
   }, [setLanguage]);
 
-  const { data: engineStatus } = useQuery({
+  const { data: engineStatus, isError: engineStatusError } = useQuery({
     queryKey: ["recording", "engine-status"],
     queryFn: () => recordingApi.getEngineStatus(),
     staleTime: 60_000,
@@ -415,6 +417,7 @@ export default function RecordingPage() {
 
   const handleStartRecording = async () => {
     if (!selectedPatient) return;
+    isStoppingRef.current = false;
     setErrorMessage(null);
     setSwitchNotice(null);
     pausedRef.current = false;
@@ -539,6 +542,11 @@ export default function RecordingPage() {
         setWsConnected(false);
         wsCompletionResolverRef.current?.();
         wsCompletionResolverRef.current = null;
+        if (wsRef.current === ws && !isStoppingRef.current) {
+          setErrorMessage("Live transcription disconnected. Your transcript so far is saved here. Check the backend connection, then start recording again.");
+          cleanupAudio();
+          setStatus("idle");
+        }
       };
 
       ws.onerror = () => {
@@ -657,6 +665,7 @@ export default function RecordingPage() {
   };
 
   const handleStopRecording = async () => {
+    isStoppingRef.current = true;
     setStatus("processing");
     cleanupCapture();
 
@@ -1155,6 +1164,11 @@ export default function RecordingPage() {
                   <h2 className="text-base font-semibold text-foreground">
                     Conversation
                   </h2>
+                  {(status === "recording" || status === "connecting") && (
+                    <span className="text-xs text-muted-foreground" role="status">
+                      {wsConnected ? "Live transcription connected" : "Connecting to speech service..."}
+                    </span>
+                  )}
                 </div>
                 <span className="font-mono text-lg font-bold tabular-nums text-foreground">
                   {formatDuration(duration)}
@@ -1195,16 +1209,22 @@ export default function RecordingPage() {
                       <SelectValue placeholder="Audio quality" />
                     </SelectTrigger>
                     <SelectContent>
-                      {engineStatus?.sarvam_configured && <SelectItem value="sarvam" className="text-xs">Short clip service (30 seconds)</SelectItem>}
+                      {engineStatus?.sarvam_configured && <SelectItem value="sarvam" className="text-xs">Sarvam Saarika · clips up to 30 s</SelectItem>}
                       <SelectItem value="large-v3" className="text-xs">
-                        {engineStatus?.groq_configured ? "Recommended · cloud + backup" : "Recommended · offline"}
+                        {engineStatus?.groq_configured ? "Groq whisper-large-v3 · cloud" : `Whisper large-v3 · local${engineStatus?.cached_models?.includes("large-v3") ? " · ready" : " · download needed"}`}
                       </SelectItem>
-                      {engineStatus?.groq_configured && <SelectItem value="large-v3-turbo" className="text-xs">Fast cloud · offline backup</SelectItem>}
+                      {engineStatus?.groq_configured && <SelectItem value="large-v3-turbo" className="text-xs">Groq whisper-large-v3-turbo · fast</SelectItem>}
                       <SelectItem value="medium" className="text-xs">
-                        Offline · thorough
+                        Whisper medium · local{engineStatus?.cached_models?.includes("medium") ? " · ready" : " · download needed"}
                       </SelectItem>
                       <SelectItem value="small" className="text-xs">
-                        Offline · faster
+                        Whisper small · local{engineStatus?.cached_models?.includes("small") ? " · ready" : " · download needed"}
+                      </SelectItem>
+                      <SelectItem value="base" className="text-xs">
+                        Whisper base · local{engineStatus?.cached_models?.includes("base") ? " · ready" : " · download needed"}
+                      </SelectItem>
+                      <SelectItem value="tiny" className="text-xs">
+                        Whisper tiny · local{engineStatus?.cached_models?.includes("tiny") ? " · ready" : " · download needed"}
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -1235,6 +1255,10 @@ export default function RecordingPage() {
                   </Button>
                 </div>
               </div>
+
+              <p className="text-xs text-muted-foreground" role="status">
+                Live mic: {engineStatus ? `${engineStatus.live_preview_model || `faster-whisper-${engineStatus.stt_stream_model || "tiny"}`} preview, then ${engineStatus.live_final_model || engineStatus.stt_engine} final${engineStatus.deepgram_configured ? "; Deepgram backup ready" : ""}` : engineStatusError ? "speech service unavailable; start the backend on port 8000" : "checking speech service..."}. The model menu above applies to uploaded recordings.
+              </p>
 
               <p className="text-xs text-muted-foreground">
                 Long recordings upload in the background. Keep this tab open to see progress and review the transcript when it finishes.
