@@ -1737,6 +1737,82 @@ class GroqWhisperService:
         )
 
 
+class DeepgramSpeechService:
+    """Optional cloud transcription backup with rotating Deepgram keys."""
+
+    URL = "https://api.deepgram.com/v1/listen"
+
+    async def transcribe_audio(self, audio_data: bytes, language: Optional[str] = None) -> TranscriptResult:
+        import httpx
+
+        started = time.perf_counter()
+        keys = settings.deepgram_api_keys_list
+        if not keys:
+            raise ValueError("Deepgram API key is not configured")
+        lang = resolve_whisper_language(language)
+        params = {"model": "nova-3", "smart_format": "true", "language": lang or "multi"}
+        last_error = "Deepgram transcription failed"
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            for key in keys:
+                try:
+                    response = await client.post(
+                        self.URL,
+                        headers={"Authorization": f"Token {key}", "Content-Type": "audio/wav"},
+                        params=params,
+                        content=audio_data,
+                    )
+                    response.raise_for_status()
+                    data = response.json()
+                    alternative = data["results"]["channels"][0]["alternatives"][0]
+                    clean = normalize_clinical_speech_terms(str(alternative.get("transcript") or "").strip())
+                    words = alternative.get("words") or []
+                    segments = [
+                        {"text": str(w.get("word") or ""), "start": float(w.get("start") or 0),
+                         "end": float(w.get("end") or 0), "confidence": float(w.get("confidence") or 0)}
+                        for w in words if w.get("word")
+                    ]
+                    return TranscriptResult(
+                        text=clean, is_final=True, confidence=float(alternative.get("confidence") or 0),
+                        language=lang or "auto", segments=segments,
+                        duration_seconds=(data.get("metadata") or {}).get("duration"),
+                        engine="deepgram-nova-3", device="cloud",
+                        latency_ms=int((time.perf_counter() - started) * 1000),
+                    )
+                except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+                    last_error = f"Deepgram request failed: {type(exc).__name__}"
+                    logger.warning("%s; rotating key if available", last_error)
+        raise RuntimeError(last_error)
+
+
+class SarvamSpeechService:
+    """Short-clip backup. Long uploads are split before calling this service."""
+
+    URL = "https://api.sarvam.ai/speech-to-text"
+
+    async def transcribe_audio(self, audio_data: bytes, language: Optional[str] = None) -> TranscriptResult:
+        import httpx
+
+        if not settings.SARVAM_API_KEY:
+            raise ValueError("Sarvam API key is not configured")
+        lang = resolve_whisper_language(language)
+        code = f"{lang}-IN" if lang and lang != "auto" else "unknown"
+        started = time.perf_counter()
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            response = await client.post(
+                self.URL, headers={"api-subscription-key": settings.SARVAM_API_KEY},
+                data={"model": "saaras:v4", "mode": "transcribe", "language_code": code},
+                files={"file": ("recording.wav", audio_data, "audio/wav")},
+            )
+            response.raise_for_status()
+            data = response.json()
+        clean = normalize_clinical_speech_terms(str(data.get("transcript") or "").strip())
+        return TranscriptResult(
+            text=clean, is_final=True, confidence=0.0,
+            language=data.get("language_code") or lang or "auto", engine="sarvam-saaras-v4",
+            device="cloud", latency_ms=int((time.perf_counter() - started) * 1000),
+        )
+
+
 class GoogleSpeechService:
     """Optional Google Cloud Speech-to-Text service."""
 
@@ -1838,6 +1914,8 @@ class UnifiedSpeechToTextService:
             model_size=stream_model,
         )
         self.groq_service = GroqWhisperService(language) if settings.groq_api_keys_list else None
+        self.deepgram_service = DeepgramSpeechService() if settings.deepgram_api_keys_list else None
+        self.sarvam_service = SarvamSpeechService() if settings.SARVAM_API_KEY else None
         self.google_service = (
             GoogleSpeechService(language) if settings.GOOGLE_APPLICATION_CREDENTIALS else None
         )
@@ -1890,6 +1968,8 @@ class UnifiedSpeechToTextService:
             "groq_configured": groq_ready,
             "groq_key_count": len(active_groq_keys) if groq_ready else 0,
             "groq_whisper_model": cloud_model if groq_ready else None,
+            "deepgram_configured": bool(self.deepgram_service),
+            "sarvam_configured": bool(self.sarvam_service),
             "google_speech_configured": bool(settings.GOOGLE_APPLICATION_CREDENTIALS),
             "offline_ready": len(cached_models) > 0,
             "ffmpeg_available": bool(shutil.which("ffmpeg")),
@@ -1938,6 +2018,18 @@ class UnifiedSpeechToTextService:
                         return res
                 except Exception as exc:
                     logger.warning("Live commit Groq Whisper failed, failing over cleanly: %s", exc)
+            elif provider in {"deepgram", "sarvam"} and has_speech:
+                service = self.deepgram_service if provider == "deepgram" else self.sarvam_service
+                if service and audio_f32.size <= (25 if provider == "sarvam" else 480) * 16000:
+                    try:
+                        pcm16 = (np.clip(audio_f32, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+                        res = await service.transcribe_audio(
+                            pcm16_to_wav_bytes(pcm16, sample_rate=16000, channels=1), language
+                        )
+                        if res.text:
+                            return res
+                    except Exception as exc:
+                        logger.warning("Live commit %s failed: %s", provider, exc)
 
         if last_result is not None:
             return last_result
@@ -2018,6 +2110,22 @@ class UnifiedSpeechToTextService:
                         return res
                 except Exception as exc:
                     logger.warning("Google Speech failed: %s", exc)
+            elif provider in {"deepgram", "sarvam"} and audio_data:
+                service = self.deepgram_service if provider == "deepgram" else self.sarvam_service
+                if service:
+                    try:
+                        decoded, duration = decode_audio_bytes_to_float32(audio_data)
+                        if provider == "sarvam" and duration > 30:
+                            continue
+                        if decoded.size > 480 * 16000:
+                            continue
+                        pcm16 = (np.clip(decoded, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+                        wav_bytes = pcm16_to_wav_bytes(pcm16, sample_rate=16000, channels=1)
+                        res = await service.transcribe_audio(wav_bytes, language)
+                        if res.text:
+                            return res
+                    except Exception as exc:
+                        logger.warning("%s transcription failed: %s", provider, exc)
 
         if last_result is not None:
             return last_result
@@ -2099,7 +2207,8 @@ class UnifiedSpeechToTextService:
             if requested_model in {"large-v3", "large-v3-turbo", "whisper-large-v3-turbo", "turbo"}
             else None
         )
-        groq_failed_for_upload = False
+        failed_providers: set[str] = set()
+        cloud_order = [p for p in self._resolve_stt_cascade(requested_model) if p in {"groq", "deepgram", "sarvam"}]
 
         for start_idx in range(0, total_samples, chunk_samples):
             end_idx = min(total_samples, start_idx + chunk_samples)
@@ -2114,27 +2223,48 @@ class UnifiedSpeechToTextService:
 
             denoised = _denoise_audio_float32(chunk_raw)
             res: Optional[TranscriptResult] = None
-            if not groq_failed_for_upload and self._has_active_groq():
-                chunk_pcm16 = (np.clip(denoised, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
-                chunk_wav = pcm16_to_wav_bytes(chunk_pcm16, sample_rate=16000, channels=1)
+            chunk_pcm16 = (np.clip(denoised, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+            chunk_wav = pcm16_to_wav_bytes(chunk_pcm16, sample_rate=16000, channels=1)
+            for provider in cloud_order:
+                if provider in failed_providers:
+                    continue
+                service = {
+                    "groq": self.groq_service if self._has_active_groq() else None,
+                    "deepgram": self.deepgram_service,
+                    "sarvam": self.sarvam_service,
+                }.get(provider)
+                if service is None:
+                    continue
                 try:
-                    res = await self.groq_service.transcribe_audio(
-                        chunk_wav, eff_lang, model_size=groq_model
-                    )
+                    if provider == "sarvam":
+                        # Sarvam REST accepts at most 30 seconds per request.
+                        parts: list[TranscriptResult] = []
+                        for sub_start in range(0, denoised.size, 25 * 16000):
+                            sub = denoised[sub_start : sub_start + 25 * 16000]
+                            pcm = (np.clip(sub, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+                            part = await service.transcribe_audio(
+                                pcm16_to_wav_bytes(pcm, sample_rate=16000, channels=1), eff_lang
+                            )
+                            parts.append(part)
+                        res = TranscriptResult(
+                            text=" ".join(p.text for p in parts if p.text), is_final=True,
+                            language=eff_lang, engine="sarvam-saaras-v4", device="cloud",
+                        )
+                    elif provider == "groq":
+                        res = await service.transcribe_audio(chunk_wav, eff_lang, model_size=groq_model)
+                    else:
+                        res = await service.transcribe_audio(chunk_wav, eff_lang)
                     if res.text.strip():
                         engines_used.append(res.engine)
+                        break
+                    res = None
+                    failed_providers.add(provider)
                 except Exception as exc:
-                    logger.warning(
-                        "Cloud Groq Whisper chunk failed at %.1fs, falling back to local Whisper: %s",
-                        chunk_offset_sec,
-                        exc,
-                    )
-                    groq_failed_for_upload = True
+                    logger.warning("%s STT failed at %.1fs; trying next provider: %s", provider, chunk_offset_sec, exc)
+                    failed_providers.add(provider)
                     res = None
 
             if res is None or not res.text.strip():
-                if res is not None:
-                    groq_failed_for_upload = True
                 res = await local_target.transcribe_pcm_array(
                     denoised,
                     language=eff_lang,
@@ -2166,7 +2296,7 @@ class UnifiedSpeechToTextService:
             segments=all_segments,
             duration_seconds=round(duration, 2),
             engine=primary_engine,
-            device="cloud" if primary_engine.startswith("groq-") else local_target.device,
+            device="cloud" if primary_engine.startswith(("groq-", "deepgram-", "sarvam-")) else local_target.device,
             latency_ms=int((time.perf_counter() - started) * 1000),
         )
 
@@ -2193,7 +2323,13 @@ class UnifiedSpeechToTextService:
                 if result.text or not path.exists() or path.stat().st_size == 0:
                     return result
                 last_result = result
-            elif provider == "groq" and self._has_active_groq() and path.exists() and path.stat().st_size > 0:
+            elif provider in {"groq", "deepgram", "sarvam"} and path.exists() and path.stat().st_size > 0:
+                if provider == "groq" and not self._has_active_groq():
+                    continue
+                if provider == "deepgram" and not self.deepgram_service:
+                    continue
+                if provider == "sarvam" and not self.sarvam_service:
+                    continue
                 try:
                     res = await self._transcribe_audio_file_groq_chunked(
                         path=path,
@@ -2205,7 +2341,7 @@ class UnifiedSpeechToTextService:
                     if res is not None and res.text:
                         return res
                 except Exception as exc:
-                    logger.warning("Chunked Groq Whisper failed, failing over to local Whisper: %s", exc)
+                    logger.warning("Chunked cloud STT failed, failing over to local Whisper: %s", exc)
 
         if last_result is not None:
             return last_result

@@ -192,3 +192,43 @@ async def test_hour_audio_keeps_first_and_last_spoken_chunks(monkeypatch, tmp_pa
     assert result.duration_seconds == 3601.0
     assert calls == 2
     assert result.segments[-1]["start"] == 3600.0
+
+
+@pytest.mark.asyncio
+async def test_mid_upload_groq_failure_switches_to_deepgram_without_losing_chunks(monkeypatch, tmp_path):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "STT_PROVIDER_ORDER", "groq,deepgram,local")
+    monkeypatch.setattr(stt_module, "GROQ_STT_CHUNK_SECONDS", 1)
+    monkeypatch.setattr(stt_module, "decode_audio_file_to_float32", lambda path: (np.ones(3 * 16000, dtype=np.float32) * 0.1, 3.0))
+    service = UnifiedSpeechToTextService("en")
+    monkeypatch.setattr(service, "_has_active_groq", lambda: True)
+    monkeypatch.setattr(service, "_detect_spoken_language_hint", lambda audio, lang: "en")
+    groq_calls = 0
+    deepgram_calls = 0
+
+    async def groq_transcribe(*args, **kwargs):
+        nonlocal groq_calls
+        groq_calls += 1
+        if groq_calls == 2:
+            raise RuntimeError("synthetic rate limit")
+        return TranscriptResult(text="first", language="en", engine="groq-whisper")
+
+    async def deepgram_transcribe(*args, **kwargs):
+        nonlocal deepgram_calls
+        deepgram_calls += 1
+        word = "second" if deepgram_calls == 1 else "third"
+        return TranscriptResult(text=word, language="en", engine="deepgram-nova-3")
+
+    async def local_transcribe(*args, **kwargs):
+        raise AssertionError("Deepgram completed the remaining chunks")
+
+    service.groq_service = SimpleNamespace(transcribe_audio=groq_transcribe)
+    service.deepgram_service = SimpleNamespace(transcribe_audio=deepgram_transcribe)
+    local_target = SimpleNamespace(transcribe_pcm_array=local_transcribe, device="cpu")
+    path = tmp_path / "synthetic.wav"
+    path.write_bytes(b"placeholder")
+    result = await service._transcribe_audio_file_groq_chunked(path, local_target, language="en")
+
+    assert result.text == "first second third"
+    assert groq_calls == 2 and deepgram_calls == 2

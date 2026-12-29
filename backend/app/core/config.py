@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     GROQ_API_KEYS: str = ""  # Optional comma/space-separated Groq API keys for failover rotation
     GROQ_MODEL: str = "openai/gpt-oss-120b"
     GROQ_WHISPER_MODEL: str = "whisper-large-v3"
+    DEEPGRAM_API_KEY: Optional[str] = None
+    DEEPGRAM_API_KEYS: str = ""
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_API_KEYS: str = ""  # Optional comma/space-separated Gemini API keys (2-3 backup keys supported)
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
@@ -68,7 +70,7 @@ class Settings(BaseSettings):
     LLM_PROVIDER_ORDER: str = "ollama,groq,gemini,deterministic"
 
     # Open-Source Whisper Settings (local-first large-v3 for high-spec laptops; Groq Cloud backup)
-    STT_PROVIDER_ORDER: str = "sarvam,local,groq,google"
+    STT_PROVIDER_ORDER: str = "groq,deepgram,sarvam,local,google"
     
     # Sarvam AI Real-time STT
     SARVAM_API_KEY: Optional[str] = None
@@ -145,6 +147,11 @@ class Settings(BaseSettings):
         return self._split_csv_tokens(self.GEMINI_API_KEY, self.GEMINI_API_KEYS)
 
     @property
+    def deepgram_api_keys_list(self) -> list[str]:
+        """Configured Deepgram keys, deduplicated for fallback rotation."""
+        return self._split_csv_tokens(self.DEEPGRAM_API_KEY, self.DEEPGRAM_API_KEYS)
+
+    @property
     def llm_provider_order_list(self) -> list[str]:
         """Ordered LLM fallback cascade (defaults to Ollama local -> Groq -> Gemini -> deterministic)."""
         allowed = {"ollama", "groq", "gemini", "deterministic"}
@@ -161,13 +168,13 @@ class Settings(BaseSettings):
     @property
     def stt_provider_order_list(self) -> list[str]:
         """Ordered STT fallback cascade (defaults to local Whisper -> Groq Cloud -> Google)."""
-        allowed = {"local", "groq", "google"}
+        allowed = {"local", "groq", "deepgram", "sarvam", "google"}
         out: list[str] = []
         for raw in (self.STT_PROVIDER_ORDER or "").split(","):
             name = raw.strip().lower()
             if name in allowed and name not in out:
                 out.append(name)
-        for req in ("local", "groq", "google"):
+        for req in ("local", "groq", "deepgram", "sarvam", "google"):
             if req not in out:
                 out.append(req)
         return out
