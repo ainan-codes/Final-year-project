@@ -55,10 +55,10 @@ test.describe("Recording Feature", () => {
 
     test("explains the consultation steps before patient selection", async ({ page }) => {
       await page.goto("/recording");
-      await expect(page.getByRole("heading", { name: "How it works" })).toBeVisible();
-      await expect(page.getByText("1. Select a patient")).toBeVisible();
-      await expect(page.getByText("2. Add the conversation")).toBeVisible();
-      await expect(page.getByText("3. Review the report")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Before you start" })).toBeVisible();
+      await expect(page.getByText("1. Open the chart")).toBeVisible();
+      await expect(page.getByText("2. Capture the visit")).toBeVisible();
+      await expect(page.getByText("3. Check before signing")).toBeVisible();
     });
   });
 

@@ -5,6 +5,55 @@ from httpx import AsyncClient
 from unittest.mock import patch, MagicMock
 
 
+@pytest.mark.asyncio
+async def test_hour_audio_upload_queues_and_completes(authenticated_client, monkeypatch, tmp_path):
+    """A compressed 60-minute file reaches the background job without request timeout."""
+    import asyncio
+    import shutil
+    import subprocess
+
+    from app.api.v1 import recording as recording_api
+    from app.services.speech_to_text import TranscriptResult
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("ffmpeg is required to build the synthetic hour-long fixture")
+    sample = tmp_path / "one_hour_silence.mp3"
+    subprocess.run(
+        [ffmpeg, "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono",
+         "-t", "3601", "-c:a", "libmp3lame", "-b:a", "8k", str(sample)],
+        check=True, timeout=90,
+    )
+
+    class FakeService:
+        async def transcribe_audio_file(self, path, language=None, model_size=None, progress_callback=None):
+            assert path.stat().st_size == sample.stat().st_size
+            if progress_callback:
+                progress_callback(3601.0, 3601.0, "Synthetic hour processed")
+            return TranscriptResult(
+                text="Synthetic hour processed", is_final=True,
+                language="en", duration_seconds=3601.0, engine="test-transcriber",
+            )
+
+    monkeypatch.setattr(recording_api, "get_stt_service", lambda language: FakeService())
+    response = await authenticated_client.post(
+        "/api/v1/recording/transcribe-async",
+        files={"file": (sample.name, sample.read_bytes(), "audio/mpeg")},
+        data={"language": "en", "model_size": "small"},
+    )
+    assert response.status_code == 202
+    job_id = response.json()["job_id"]
+    for _ in range(40):
+        poll = await authenticated_client.get(f"/api/v1/recording/transcribe-jobs/{job_id}")
+        if poll.json()["status"] == "completed":
+            assert poll.json()["result"]["duration_seconds"] == 3601.0
+            assert poll.json()["result"]["text"] == "Synthetic hour processed"
+            break
+        await asyncio.sleep(0.1)
+    else:
+        pytest.fail("Hour-long upload did not complete its background job")
+
+
 @pytest.fixture
 async def test_patient(authenticated_client: AsyncClient):
     """Create a test patient for recording tests."""

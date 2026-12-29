@@ -98,6 +98,15 @@ class TestUnifiedSTTFallbackChain:
         assert isinstance(service, UnifiedSpeechToTextService)
         assert service.language == "en"
 
+    def test_explicit_offline_quality_uses_local_first(self, monkeypatch):
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "STT_PROVIDER_ORDER", "groq,local")
+        service = UnifiedSpeechToTextService("en")
+        monkeypatch.setattr(service, "_has_active_groq", lambda: True)
+        assert service._resolve_stt_cascade("small")[:2] == ["local", "groq"]
+        assert service._resolve_stt_cascade("large-v3-turbo")[:2] == ["groq", "local"]
+
     @pytest.mark.asyncio
     async def test_unified_service_transcribe_fallback(self):
         service = get_stt_service("en")
@@ -145,3 +154,41 @@ async def test_cloud_failure_and_empty_chunk_resume_locally_without_losing_order
     assert result.text == "first second third"
     assert result.duration_seconds == 3.0
     assert cloud_calls == 2 and local_calls == 2
+
+
+@pytest.mark.asyncio
+async def test_hour_audio_keeps_first_and_last_spoken_chunks(monkeypatch, tmp_path):
+    """A 60-minute timeline crosses every upload chunk without truncating the end."""
+    audio = np.zeros(3601 * 16000, dtype=np.float32)
+    audio[:16000] = 0.1
+    audio[-16000:] = 0.1
+    monkeypatch.setattr(stt_module, "decode_audio_file_to_float32", lambda path: (audio, 3601.0))
+    service = UnifiedSpeechToTextService("en")
+    monkeypatch.setattr(service, "_has_active_groq", lambda: True)
+    monkeypatch.setattr(service, "_detect_spoken_language_hint", lambda audio, lang: "en")
+    calls = 0
+
+    async def cloud_transcribe(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        word = "beginning" if calls == 1 else "ending"
+        offset = 0.0 if calls == 1 else 240.0
+        return TranscriptResult(
+            text=word, language="en", engine="groq-whisper",
+            segments=[{"text": word, "start": offset, "end": offset + 1.0}],
+        )
+
+    async def local_transcribe(*args, **kwargs):
+        raise AssertionError("Cloud remained available")
+
+    service.groq_service = SimpleNamespace(transcribe_audio=cloud_transcribe)
+    local_target = SimpleNamespace(transcribe_pcm_array=local_transcribe, device="cpu")
+    path = tmp_path / "hour.wav"
+    path.write_bytes(b"audio-placeholder")
+    result = await service._transcribe_audio_file_groq_chunked(path, local_target, language="en")
+
+    assert result is not None
+    assert result.text == "beginning ending"
+    assert result.duration_seconds == 3601.0
+    assert calls == 2
+    assert result.segments[-1]["start"] == 3600.0

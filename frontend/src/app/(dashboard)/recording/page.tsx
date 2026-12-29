@@ -243,7 +243,7 @@ export default function RecordingPage() {
   useEffect(() => {
     if (userSelectedUploadModelRef.current || !engineStatus) return;
     if (engineStatus.device === "cloud" && engineStatus.groq_configured) {
-      setUploadModelSize("large-v3-turbo");
+      setUploadModelSize("large-v3");
       return;
     }
     const active = engineStatus.stt_model;
@@ -904,12 +904,10 @@ export default function RecordingPage() {
           )}
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-              New consultation
+              Clinic visit
             </p>
             <h1 className="text-xl font-bold text-foreground">
-              {selectedPatient
-                ? `${selectedPatient.first_name} ${selectedPatient.last_name}`
-                : "Choose a patient"}
+              {selectedPatient ? "Consultation" : "Choose a patient"}
             </h1>
           </div>
         </div>
@@ -1086,11 +1084,11 @@ export default function RecordingPage() {
           </Card>
 
           <Card className="lg:col-span-5 p-6 space-y-5 bg-card">
-            <h2 className="text-base font-bold text-foreground">How it works</h2>
+            <h2 className="text-base font-semibold text-foreground">Before you start</h2>
             <ol className="space-y-4 text-sm text-foreground">
-              <li><span className="font-semibold">1. Select a patient</span><p className="text-muted-foreground mt-1">Choose a patient from the list or register a new one.</p></li>
-              <li><span className="font-semibold">2. Add the conversation</span><p className="text-muted-foreground mt-1">Record, upload audio, or type your notes.</p></li>
-              <li><span className="font-semibold">3. Review the report</span><p className="text-muted-foreground mt-1">Check the medicines and details before saving.</p></li>
+              <li><span className="font-semibold">1. Open the chart</span><p className="text-muted-foreground mt-1">Select a patient here, or register someone new.</p></li>
+              <li><span className="font-semibold">2. Capture the visit</span><p className="text-muted-foreground mt-1">Record live, upload a recording, or enter the conversation.</p></li>
+              <li><span className="font-semibold">3. Check before signing</span><p className="text-muted-foreground mt-1">Review the transcript, medicines, and report yourself.</p></li>
             </ol>
           </Card>
         </div>
@@ -1154,8 +1152,8 @@ export default function RecordingPage() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Mic className="h-4 w-4 text-primary" aria-hidden="true" />
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-foreground">
-                    Voice Capture &amp; Transcript
+                  <h2 className="text-base font-semibold text-foreground">
+                    Conversation
                   </h2>
                 </div>
                 <span className="font-mono text-lg font-bold tabular-nums text-foreground">
@@ -1191,28 +1189,22 @@ export default function RecordingPage() {
                     disabled={isTranscribingFile}
                   >
                     <SelectTrigger
-                      className="w-56 h-8 text-xs font-medium bg-background"
+                      className="w-56 h-9 text-xs font-medium bg-background"
                       aria-label="Transcription model"
                     >
                       <SelectValue placeholder="Audio quality" />
                     </SelectTrigger>
                     <SelectContent>
-                      {engineStatus?.sarvam_configured && <SelectItem value="sarvam" className="text-xs">Short audio (up to 30 seconds)</SelectItem>}
+                      {engineStatus?.sarvam_configured && <SelectItem value="sarvam" className="text-xs">Short clip service (30 seconds)</SelectItem>}
                       <SelectItem value="large-v3" className="text-xs">
-                        Best quality (local)
+                        {engineStatus?.groq_configured ? "Recommended · cloud + backup" : "Recommended · offline"}
                       </SelectItem>
-                      {engineStatus?.groq_configured && <SelectItem value="large-v3-turbo" className="text-xs">Fast cloud transcription</SelectItem>}
+                      {engineStatus?.groq_configured && <SelectItem value="large-v3-turbo" className="text-xs">Fast cloud · offline backup</SelectItem>}
                       <SelectItem value="medium" className="text-xs">
-                        Balanced (local)
+                        Offline · thorough
                       </SelectItem>
                       <SelectItem value="small" className="text-xs">
-                        Fast (local)
-                      </SelectItem>
-                      <SelectItem value="base" className="text-xs">
-                        Basic (local)
-                      </SelectItem>
-                      <SelectItem value="tiny" className="text-xs">
-                        Quick draft (local)
+                        Offline · faster
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -1238,11 +1230,15 @@ export default function RecordingPage() {
                       <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                     )}
                     {isTranscribingFile
-                      ? `${uploadProgress?.progressPct ?? 0}% Transcribing...`
-                      : "Upload Audio (up to 1h+)"}
+                      ? "Processing recording..."
+                      : "Upload recording"}
                   </Button>
                 </div>
               </div>
+
+              <p className="text-xs text-muted-foreground">
+                Long recordings upload in the background. Keep this tab open to see progress and review the transcript when it finishes.
+              </p>
 
               {isTranscribingFile && uploadProgress && (
                 <div className="p-3 rounded-lg border border-primary/25 bg-accent/40 space-y-1.5 text-xs">
@@ -1254,7 +1250,7 @@ export default function RecordingPage() {
                         : `${uploadProgress.progressPct}%`}
                     </span>
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-border overflow-hidden">
+                  <div className="h-1.5 w-full rounded-full bg-border overflow-hidden" role="progressbar" aria-label="Recording processing" aria-valuemin={0} aria-valuemax={100} aria-valuenow={uploadProgress.progressPct}>
                     <div
                       className="h-full bg-primary transition-all duration-300"
                       style={{ width: `${Math.max(4, Math.min(100, uploadProgress.progressPct))}%` }}
@@ -1300,8 +1296,8 @@ export default function RecordingPage() {
                 <div className="flex items-center justify-between border-b border-border pb-3">
                   <div className="flex items-center gap-2">
                     <ClipboardList className="h-4 w-4 text-primary" aria-hidden="true" />
-                    <h2 className="text-sm font-bold uppercase tracking-wider text-foreground">
-                      Structured Clinical Note
+                    <h2 className="text-base font-semibold text-foreground">
+                      Visit notes
                     </h2>
                   </div>
                   {extraction ? (
@@ -1320,7 +1316,7 @@ export default function RecordingPage() {
                   <div className="py-12 text-center space-y-2 rounded-lg border border-dashed border-border bg-muted/20 px-6">
                     <Stethoscope className="h-8 w-8 text-muted-foreground mx-auto opacity-45" aria-hidden="true" />
                     <p className="text-sm font-semibold text-foreground">
-                      No structured clinical data extracted yet
+                      Visit notes will appear here
                     </p>
                     <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
                       Record or enter the consultation dialogue on the left, then click{" "}

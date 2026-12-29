@@ -1850,6 +1850,8 @@ class UnifiedSpeechToTextService:
     def _resolve_stt_cascade(self, model_size: Optional[str] = None) -> list[str]:
         order = list(settings.stt_provider_order_list)
         clean_m = (model_size or "").strip().lower()
+        if clean_m in {"tiny", "base", "small", "medium"}:
+            return ["local"] + [p for p in order if p != "local"]
         if clean_m in _CLOUD_MODEL_ALIASES and self._has_active_groq():
             return ["groq"] + [p for p in order if p != "groq"]
         return order
